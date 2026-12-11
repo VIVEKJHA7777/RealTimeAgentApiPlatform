@@ -8,7 +8,6 @@ FROM quay.io/keycloak/keycloak:26.8.2 AS builder
 ENV KC_DB=postgres \
     KC_HEALTH_ENABLED=true \
     KC_METRICS_ENABLED=false \
-    KC_CACHE=local \
     KC_HTTP_MANAGEMENT_HEALTH_ENABLED=false
 RUN /opt/keycloak/bin/kc.sh build
 
@@ -22,7 +21,10 @@ COPY realm-brandstore.json /opt/keycloak/data/import/realm-brandstore.json
 ENV JAVA_OPTS_KC_HEAP="-Xms64m -Xmx160m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=48m -Xss512k" \
     KC_HTTP_ENABLED=true \
     KC_HTTP_PORT=8080 \
-    KC_PROXY_HEADERS=xforwarded
+    KC_PROXY_HEADERS=xforwarded \
+    KC_CACHE=local
+# KC_CACHE=local is a RUN-time option in Keycloak 26 (ignored at build): one server, no JGroups cluster
+# (the cluster costs memory and opens ports 7800 / 57800 that Render's port scanner pokes).
 # Render's TLS proxy forwards https → http :8080. /health/ready on :8080 (Render health check path).
 EXPOSE 8080
 ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]

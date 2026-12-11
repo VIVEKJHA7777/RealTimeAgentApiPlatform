@@ -99,7 +99,15 @@ Secrets never pass through chat or git. `render-env.sh` keeps them in `keycloak/
      2. *Deploy*;
      3. run `bash keycloak/render-env.sh unclip`.
    - If Render gave a different address: `bash keycloak/render-env.sh url https://…onrender.com`, then clip again and replace `KC_HOSTNAME` in Render.
-5. **First start** takes about 1–3 minutes: it builds, creates about 90 tables in Neon, and imports the realm. The log shows `Realm 'brandstore' imported`.
+5. **First start: build the database from the Mac, not on Render.**
+   - Keycloak's first start runs 237 setup steps. On Render's 0.1 CPU, plus Neon's 5-minute idle-transaction cut-off, that failed. Render also restarts the deploy once when it detects port 8080, killing the setup half-way and leaving a half-built schema ("constraint … already exists").
+   - What worked (9.1b, 2026-12-11), done once:
+     1. Run a local Keycloak with `.env.render`'s secrets against a temporary local database: realm imported in 14 s.
+     2. Copy it to Neon in one transaction: `pg_dump --no-owner --no-privileges` → `psql -1`, about 3.5 minutes.
+     3. Compare every table's row count.
+   - Render then only starts Keycloak (about 90 s start + about 60 s set-up) and logs "Realm 'brandstore' already exists. Import skipped".
+   - Neon's `idle_in_transaction_session_timeout` for this database is raised to 30 min.
+   - Render env also has `KC_CACHE=local` (single server; it's in the Dockerfile too from the next push) and `PORT=8080`.
 6. **Test from the Mac:**
    `KC_URL=https://<service>.onrender.com KC_ENV_FILE=keycloak/.env.render bash docs/test-scripts/phase-09-task-9.1-keycloak.sh`
 7. **Jivox Studio's OAuth settings:**

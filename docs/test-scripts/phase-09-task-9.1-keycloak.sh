@@ -69,16 +69,17 @@ login anita "$KC_PW_ANITA"
 check "the login page opens (200, the HTML form)" "200 yes" "$(cat $T/pagecode) $(grep -q 'kc-form-login' $T/page.html && echo yes || echo no)"
 check "right password → 302 back to the registered callback, with a code and the SAME state" "302 yes yes yes" "$(cat $T/postcode) $(grep -q "^${REDIRECT}?" $T/loc && echo yes || echo no) $( [ -n "$(cat $T/code)" ] && echo yes || echo no) $( [ "$(cat $T/gotstate)" = "$(cat $T/state)" ] && echo yes || echo no)"
 token
-check "code + PKCE verifier + Basic client auth → 200: access, refresh and id tokens, type Bearer, 120 s" "200 yes Bearer 120" "$(cat $T/tcode) $(ex '[o.access_token,o.refresh_token,o.id_token].every(Boolean)?"yes":"no"' < $T/tokens.json) $(tok token_type) $(tok expires_in)"
+# expires_in counts down from the moment the token was made: a slow server (Render's 0.1 CPU) may say lifespan − 1..3
+check "code + PKCE verifier + Basic client auth → 200: access, refresh and id tokens, type Bearer, expires_in ≈ KC_ACCESS_TOKEN_LIFESPAN" "200 yes Bearer yes" "$(cat $T/tcode) $(ex '[o.access_token,o.refresh_token,o.id_token].every(Boolean)?"yes":"no"' < $T/tokens.json) $(tok token_type) $(L=${KC_ACCESS_TOKEN_LIFESPAN:-120}; E=$(tok expires_in); [ "$E" -le "$L" ] && [ "$E" -ge $((L - 5)) ] && echo yes || echo "no:$E")"
 check "  the granted scope includes loyalty.read (+ openid profile email)" "yes" "$(ex '["openid","profile","email","loyalty.read"].every(s=>o.scope.split(" ").includes(s))?"yes":"no"' < $T/tokens.json)"
 cp $T/tokens.json $T/anita.json
 A="claims $T/anita.json access_token"
 check "access token: issuer = the realm, typ = Bearer, azp = brandstore-broker" "$REALM Bearer brandstore-broker" "$($A 'p.iss') $($A 'p.typ') $($A 'p.azp')"
 check "  audience includes brandstore-api (what our /v1 will require)" "yes" "$($A '[].concat(p.aud).includes("brandstore-api")?"yes":"no"')"
 check "  identity: email + verified + username + a sub (user id)" "anita@brandstore.test true anita yes" "$($A 'p.email') $($A 'p.email_verified') $($A 'p.preferred_username') $($A '/^[0-9a-f-]{36}$/.test(p.sub)?"yes":"no"')"
-check "  scope claim carries loyalty.read; lives exactly 120 s" "yes 120" "$($A 'p.scope.split(" ").includes("loyalty.read")?"yes":"no"') $($A 'p.exp-p.iat')"
+check "  scope claim carries loyalty.read; lives exactly KC_ACCESS_TOKEN_LIFESPAN s" "yes ${KC_ACCESS_TOKEN_LIFESPAN:-120}" "$($A 'p.scope.split(" ").includes("loyalty.read")?"yes":"no"') $($A 'p.exp-p.iat')"
 check "  signed with the JWKS key (RS256, its kid listed, signature valid)" "yes" "$(curl -s "$(ex 'o.jwks_uri' < $T/disc.json)" > $T/jwks.json; node -e 'const fs=require("fs"),crypto=require("crypto");const keys=JSON.parse(fs.readFileSync(process.argv[1])).keys;const t=JSON.parse(fs.readFileSync(process.argv[2])).access_token;const [hh,pp,ss]=t.split(".");const h=JSON.parse(Buffer.from(hh,"base64url"));const k=keys.find(x=>x.kid===h.kid);console.log(k&&h.alg==="RS256"&&crypto.verify("RSA-SHA256",Buffer.from(hh+"."+pp),crypto.createPublicKey({key:k,format:"jwk"}),Buffer.from(ss,"base64url"))?"yes":"no")' $T/jwks.json $T/anita.json)"
-check "refresh token is a JWT of typ Refresh (our /v1 must refuse it), longer-lived than the access token" "Refresh yes" "$(claims $T/anita.json refresh_token 'p.typ') $( [ "$(claims $T/anita.json refresh_token 'p.exp-p.iat')" -gt 120 ] && echo yes || echo no)"
+check "refresh token is a JWT of typ Refresh (our /v1 must refuse it), longer-lived than the access token" "Refresh yes" "$(claims $T/anita.json refresh_token 'p.typ') $( [ "$(claims $T/anita.json refresh_token 'p.exp-p.iat')" -gt ${KC_ACCESS_TOKEN_LIFESPAN:-120} ] && echo yes || echo no)"
 
 echo "C. Userinfo"
 check "access token → 200 with Anita's email" "200 anita@brandstore.test" "$(curl -s -o $T/ui.json -w '%{http_code}' -H "Authorization: Bearer $(tok access_token $T/anita.json)" "$OIDC/userinfo") $(ex 'o.email' < $T/ui.json)"

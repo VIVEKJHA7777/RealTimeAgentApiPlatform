@@ -74,7 +74,7 @@ EOF
   build)
     need
     # build-time options (baked into the optimized server, exactly like keycloak/Dockerfile; health on the main port)
-    "$KC/bin/kc.sh" build --db=postgres --health-enabled=true --metrics-enabled=false --cache=local --http-management-health-enabled=false
+    "$KC/bin/kc.sh" build --db=postgres --health-enabled=true --metrics-enabled=false --http-management-health-enabled=false
     ;;
   start)
     need; load_env
@@ -88,7 +88,7 @@ EOF
       export JAVA_OPTS="-Dfile.encoding=UTF-8 -Dsun.stdout.encoding=UTF-8 -Dsun.err.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/urandom -XX:+UseSerialGC -Djdk.tls.rejectClientInitiatedRenegotiation=true $JAVA_OPTS_KC_HEAP"
     fi
     KC_DB_URL="jdbc:postgresql://localhost:5432/keycloak_dev" \
-    nohup "$KC/bin/kc.sh" start --optimized --import-realm \
+    nohup "$KC/bin/kc.sh" start --optimized --import-realm --cache=local \
       --http-enabled=true --http-port=$PORT --http-management-port=$MGMT_PORT \
       --hostname=http://localhost:$PORT --proxy-headers=xforwarded \
       > "$LOG" 2>&1 &

@@ -12,7 +12,7 @@
 | 9.0 | Groundwork: this plan, the **safety net** (`run-all.sh` + baseline), the read-only **discovery script** (tested on the fake) | Docs / tests | ✅ |
 | 9.0b | Run the discovery on qa-auto5 / qa3 (the user gives the MCP destination + key) → findings here (§6) | Both | ⬜ |
 | 9.1 | Keycloak on the Mac (no Docker: same production mode + Postgres) + the realm file (client, scopes, refresh tokens, lifetimes, test users, the Jivox test account); the broker's login flow tested; memory measured for 512 MB; the Render Dockerfile | Infra | ✅ |
-| 9.1b | Keycloak on Render free (own workspace) + Neon; the same flow test against it; Jivox Studio's OAuth settings; keep-awake ping (GitHub Actions, user's choice) | Infra (with the user) | 🔄 helper `keycloak/render-env.sh` + keep-awake workflow ready; waiting for the user's Neon / Render setup |
+| 9.1b | Keycloak on Render free (own workspace) + Neon; the same flow test against it; Jivox Studio's OAuth settings; keep-awake ping (GitHub Actions, user's choice) | Infra (with the user) | 🔄 **Keycloak live** at https://brandstore-keycloak.onrender.com (Ohio, Neon us-east-2): flow test 31/0, 12 parallel runs 12/12, no restart; left: keep-awake variable, Jivox Studio settings |
 | 9.2 | Database: per-API login settings, member data (2 kinds), field value source; all optional, defaults = today | Backend | ⬜ |
 | 9.3 | `/v1` user mode: check the user's access token (JWKS, issuer, expiry, client, scope, `typ: Bearer`), identify the user, errors, claims in the call log | Backend | ⬜ |
 | 9.4 | Member data upload + the personalized merge (offers → profile → public → default), fast on big files | Backend | ⬜ |
@@ -192,3 +192,15 @@ the 9.1b flow test runs against Render itself. If Render restarts it for memory 
 
 Safety net (`run-all.sh --big --slow --compare docs/test-results/baseline-9.0.tsv`): **2 003 passed, 0 failed,
 14 min 55 s: "same as the baseline"**; new: 9.1-keycloak 33 (with `--slow`), 9.1-memory 2. No app code changed in 9.1.
+
+## 9. Task 9.1b: Keycloak on Render (2026-12-11, in progress)
+
+| Step | Result |
+|---|---|
+| Secrets | `keycloak/render-env.sh`: Render's own random secrets in git-ignored `.env.render`; Neon string read at a hidden prompt (or the clipboard), never printed; bad input never echoed (shape diagnosis only); `clip` → Render's "Add from .env" |
+| Neon | separate project `keycloak` (db `neondb`, direct address); `idle_in_transaction_session_timeout` 30 min for this database |
+| 1st Render try (Oregon) | ❌ Render restarted the deploy on detecting port 8080 during Keycloak's first schema build → half-built schema → every restart failed ("constraint already exists"), plus Neon's 5-min idle-tx cut-off; the failed service kept restarting. Deleted (also wrong region, 60 ms from Neon) |
+| Database | reset (user-approved), then seeded from the Mac: local Keycloak with Render's secrets → `pg_dump` → Neon in one transaction (212 s); all 101 tables' row counts equal |
+| 2nd Render service (Ohio) | live; "Realm 'brandstore' already exists. Import skipped"; start ~90 s + bootstrap ~60 s |
+| Found | `KC_CACHE=local` is a **run-time** option in 26.x (the build ignored it): Keycloak ran as a JGroups cluster on Render AND on the Mac → fixed (Dockerfile runtime ENV, `local.sh start --cache=local`, Render env); Mac peak under 768 logins 498 → **483 MB** (heap 133 of 160) |
+| Tests on Render | flow test **31/0** (`expires_in` may read lifespan − 1 on the slow CPU: the test allows 5 s); 12 parallel flow runs (~150 logins / 2 min) **12/12**, health 200 throughout, no restart (DB connection age) |
