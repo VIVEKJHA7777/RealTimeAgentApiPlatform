@@ -12,7 +12,7 @@
 | 9.0 | Groundwork: this plan, the **safety net** (`run-all.sh` + baseline), the read-only **discovery script** (tested on the fake) | Docs / tests | ✅ |
 | 9.0b | Run the discovery on qa-auto5 / qa3 (the user gives the MCP destination + key) → findings here (§6) | Both | ⬜ |
 | 9.1 | Keycloak on the Mac (no Docker: same production mode + Postgres) + the realm file (client, scopes, refresh tokens, lifetimes, test users, the Jivox test account); the broker's login flow tested; memory measured for 512 MB; the Render Dockerfile | Infra | ✅ |
-| 9.1b | Keycloak on Render free (own workspace) + Neon; the same flow test against it; Jivox Studio's OAuth settings; keep-awake ping (GitHub Actions, user's choice) | Infra (with the user) | 🔄 **Keycloak live** at https://brandstore-keycloak.onrender.com (Ohio, Neon us-east-2): flow test 31/0, 12 parallel runs 12/12, no restart; left: keep-awake variable, Jivox Studio settings |
+| 9.1b | Keycloak on Render free (own workspace) + Neon; the same flow test against it; Jivox Studio's OAuth settings; keep-awake ping (GitHub Actions, user's choice) | Infra (with the user) | ✅ Keycloak live at https://brandstore-keycloak.onrender.com; **Jivox Studio Test login succeeded** (qa-auto5 app `vivektest-40fdd`, 2026-12-11) |
 | 9.2 | Database: per-API login settings, member data (2 kinds), field value source; all optional, defaults = today | Backend | ⬜ |
 | 9.3 | `/v1` user mode: check the user's access token (JWKS, issuer, expiry, client, scope, `typ: Bearer`), identify the user, errors, claims in the call log | Backend | ⬜ |
 | 9.4 | Member data upload + the personalized merge (offers → profile → public → default), fast on big files | Backend | ⬜ |
@@ -193,7 +193,7 @@ the 9.1b flow test runs against Render itself. If Render restarts it for memory 
 Safety net (`run-all.sh --big --slow --compare docs/test-results/baseline-9.0.tsv`): **2 003 passed, 0 failed,
 14 min 55 s: "same as the baseline"**; new: 9.1-keycloak 33 (with `--slow`), 9.1-memory 2. No app code changed in 9.1.
 
-## 9. Task 9.1b: Keycloak on Render (2026-12-11, in progress)
+## 9. Task 9.1b: Keycloak on Render ✅ (2026-12-11)
 
 | Step | Result |
 |---|---|
@@ -204,3 +204,6 @@ Safety net (`run-all.sh --big --slow --compare docs/test-results/baseline-9.0.ts
 | 2nd Render service (Ohio) | live; "Realm 'brandstore' already exists. Import skipped"; start ~90 s + bootstrap ~60 s |
 | Found | `KC_CACHE=local` is a **run-time** option in 26.x (the build ignored it): Keycloak ran as a JGroups cluster on Render AND on the Mac → fixed (Dockerfile runtime ENV, `local.sh start --cache=local`, Render env); Mac peak under 768 logins 498 → **483 MB** (heap 133 of 160) |
 | Tests on Render | flow test **31/0** (`expires_in` may read lifespan − 1 on the slow CPU: the test allows 5 s); 12 parallel flow runs (~150 logins / 2 min) **12/12**, health 200 throughout, no restart (DB connection age) |
+| Callbacks | `keycloak/redirects.sh`: list / add / remove one callback, `allow-env qa-auto5 qa3 … prod` = `https://auth-broker.<env>.jivox.com/oauth/callback/*` (prod: `auth-broker.jivox.com`, to confirm), via the admin API: live at once, stored in Neon, **no redeploy**. Tested: other envs / sites / paths / look-alike hosts refused. Render now allows qa-auto5 (all apps) |
+| Jivox Studio (qa-auto5, app `vivektest-40fdd`) | discovery import, Authorization Code + PKCE, client `brandstore-broker` + secret (clipboard), Basic auth header, scopes openid profile email loyalty.read; Advanced untouched (fallback lifetime unused: Keycloak sends `expires_in`; no extra audience: our mapper adds `brandstore-api`) |
+| **Test login** | ✅ "Logged in with your test account" (jivox-test); token type JWT; **User ID claim = `email`** (Jivox suggests `sub`; email chosen per D9-4: the same on the Mac's and Render's Keycloak, readable in member-data files, our realm has fixed verified emails; `sub` for a real brand IdP). Jivox keeps this login to verify contracts |

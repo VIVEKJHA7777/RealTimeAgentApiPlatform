@@ -123,4 +123,13 @@ Secrets never pass through chat or git. `render-env.sh` keeps them in `keycloak/
 **Neon sleeps too.** Its compute pauses after about 5 minutes idle and wakes on the next connection. Keycloak's pool
 re-opens connections; the first login after a pause can be about 1 s slower.
 
+**Jivox callbacks (each BrandStore app has its own):**
+- Allow whole Jivox environments once, and every app there works, including future ones:
+  `RENDER=1 bash keycloak/redirects.sh allow-env qa-auto5 qa3 qa2 qa1`.
+  - Each environment adds `https://auth-broker.<env>.jivox.com/oauth/callback/*`: only Jivox's broker, only that path.
+  - **`prod`** adds `https://auth-broker.jivox.com/oauth/callback/*` (production has no prefix). Check a production app's callback first.
+  - Tested: other environments, sites, paths and look-alike hosts are still refused. `remove-env` takes them out.
+- Or allow one app at a time: `RENDER=1 bash keycloak/redirects.sh add <callback URL>`. See them all with `RENDER=1 bash keycloak/redirects.sh list`.
+- Changes are live at once and stored in Keycloak's database: **no redeploy**, and they survive restarts. Without `RENDER=1` the command acts on the Mac's Keycloak.
+
 **Changing the realm later:** the import runs only when the realm doesn't exist yet. Either change it in the admin console, or wipe the `keycloak` database so the next start re-imports it.
