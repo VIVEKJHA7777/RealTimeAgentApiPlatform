@@ -1,5 +1,6 @@
-import { Download, FileSpreadsheet, Upload } from 'lucide-react'
+import { Download, FileSpreadsheet, Upload, UserRound } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { useApiPage } from '@/components/apis/api-page/context'
 import { ImportStatusCard } from '@/components/apis/ImportStatus'
 import { Button } from '@/components/ui/button'
@@ -84,6 +85,21 @@ export function DataTab() {
           )}
         </div>
       </section>
+
+      {/* 9.4c: member files belong to the brand (several APIs can share them): upload them on the brand page */}
+      <div className="flex flex-col gap-2 rounded-xl border border-violet-500/20 bg-violet-500/5 px-4 py-3 text-sm sm:flex-row sm:items-center">
+        <UserRound className="hidden size-4 shrink-0 text-violet-600 sm:block dark:text-violet-300" aria-hidden="true" />
+        <p className="min-w-0 flex-1 text-muted-foreground">
+          This is the API's product file. <span className="text-foreground">Member files</span> (profile / offers) for signed-in users are uploaded on the brand page, then chosen on the{' '}
+          <Link to={`/brands/${brandSlug}/apis/${api.slug}/login`} className="font-medium text-primary hover:underline">Login tab</Link>.
+        </p>
+        <Button asChild variant="outline" size="sm" className="shrink-0 self-start sm:self-auto">
+          <Link to={`/brands/${brandSlug}?upload=member_profile`}>
+            <Upload />
+            Upload member file
+          </Link>
+        </Button>
+      </div>
 
       {latest && isImportWorthShowing(latest, dataSource.lastImportAt) && (
         <ImportStatusCard dataImport={latest} hasOlderVersion={dataSource.hasData} />

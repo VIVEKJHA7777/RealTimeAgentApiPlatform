@@ -12,6 +12,7 @@ import { checkRequest, defaultRequest } from './request-rules.js';
 import type { SaveDesignInput, StoredDesign } from './design.schemas.js';
 import { shapeContextOf } from '../agents/contract.js';
 import { changedContracts, droppedAgentFields, type ImpactAgent, unconfirmed } from '../agents/design-impact.js';
+import { checkMemberSources, type MemberFiles, memberFilesOf, usesMembers } from './member-sources.js';
 
 // The API's Jivox agents and the fields they use (5.6): the Design tab marks those fields, and a
 // save that takes one away asks first.
@@ -30,6 +31,7 @@ type DesignState = {
   designVersion: number;
   idColumn: string;
   columns: string[];
+  memberFiles?: MemberFiles; // 9.2c: only read when a field has a member value source
 };
 
 // What the Design tab gets: the design (or a starting one) checked against the CURRENT data
@@ -50,6 +52,8 @@ function describe(state: DesignState) {
   const request = design.request ?? defaultRequest(feedSchema);
   const checkedRequest = checkRequest(request, feedSchema);
   problems.push(...checkedRequest.problems);
+  // 9.2c: member value sources checked against the API's member files NOW (settings may have changed)
+  if (state.memberFiles && usesMembers(design)) problems.push(...checkMemberSources(design, state.memberFiles));
   return {
     design: {
       version: state.designVersion, // send this back when saving
@@ -69,6 +73,7 @@ function describe(state: DesignState) {
         default: f.default,
         onMismatch: f.onMismatch ?? 'send', // saved before the option existed: the default
         onEmpty: f.onEmpty ?? 'empty_string', // same
+        ...(f.member && { member: f.member }), // 9.2c: only fields that have one (others answer as before)
       })),
       request: {
         method: request.method,
@@ -109,6 +114,7 @@ export async function getDesign(api: Api) {
     designVersion: fresh.designVersion,
     idColumn: fresh.dataSource.idColumn,
     columns: fresh.dataSource.columns as string[],
+    memberFiles: usesMembers(fresh.design as StoredDesign | null) ? await memberFilesOf(prisma, api.id, false) : undefined,
   });
   return { ...result, agents: agentUse(agents) };
 }
@@ -169,6 +175,10 @@ export async function saveDesign(api: Api, brandSlug: string, input: SaveDesignI
       idColumn: dataSource.id_column,
     });
     problems.push(...checkRequest(design.request!, feedSchema).problems);
+    // 9.2c: member value sources: the login settings must have those files, with those columns.
+    // FOR SHARE on the login row + files (after the API lock): they can't change until this save is done.
+    const memberFiles = usesMembers(design) ? await memberFilesOf(tx, api.id, true) : undefined;
+    if (memberFiles) problems.push(...checkMemberSources(design, memberFiles));
     if (problems.length > 0) {
       throw new AppError(400, 'DESIGN_INVALID', 'The design has problems', {
         details: problems,
@@ -195,8 +205,10 @@ export async function saveDesign(api: Api, brandSlug: string, input: SaveDesignI
       data: { design, designVersion: { increment: 1 } },
       select: { designVersion: true },
     });
+    // login ON/OFF can't change meanwhile: its save locks this API row first (9.2b)
+    const loginOn = (await tx.apiUserLogin.findUnique({ where: { apiId: api.id }, select: { enabled: true } }))?.enabled ?? false;
     const shape = (d: StoredDesign | null, version: number) =>
-      shapeContextOf({ slug: locked.slug, feedType: locked.feed_type, authHeader: locked.auth_header, design: d, designVersion: version }, brandSlug);
+      shapeContextOf({ slug: locked.slug, feedType: locked.feed_type, authHeader: locked.auth_header, design: d, designVersion: version, loginOn }, brandSlug);
     return {
       agents,
       dropped,
@@ -207,6 +219,7 @@ export async function saveDesign(api: Api, brandSlug: string, input: SaveDesignI
       designVersion: saved.designVersion,
       idColumn: dataSource.id_column,
       columns: dataSource.columns,
+      memberFiles,
     };
   });
 

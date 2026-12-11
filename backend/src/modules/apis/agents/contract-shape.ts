@@ -38,8 +38,9 @@ const show = (v: unknown) => (v === undefined ? 'none' : typeof v === 'string' ?
 const keyOf = (at: unknown) => (typeof at === 'string' ? at.replace(/^\$\.data\[\*\]\./, '') : show(at));
 const fieldsOf = (shape: ContractShape) => (Array.isArray(shape.fields) ? (shape.fields as ShapeField[]) : []);
 const requestOf = (shape: ContractShape) => (shape.request ?? {}) as ShapeRequest;
+// The header carrying the token: the service one, or (9.6, credential "user") the signed-in person's
 const header = (shape: ContractShape) =>
-  shape.service_header === 'Authorization' ? `Authorization: ${show(shape.service_value_format)}` : `${show(shape.service_header)}: ${show(shape.service_value_format)}`;
+  shape.credential === 'user' ? `${show(shape.user_header)}: ${show(shape.user_value_format)}` : `${show(shape.service_header)}: ${show(shape.service_value_format)}`;
 
 // What changed from `before` (the contract the user took) to `after` (today's), in plain words.
 // Empty = the same contract. At most MAX_CHANGES lines (+ "and N more").
@@ -53,7 +54,7 @@ export function shapeChanges(before: ContractShape, after: ContractShape): strin
   const addressAfter = `${show(after.base_url)}${typeof ra.path === 'string' ? ra.path : ''}`;
   if (addressBefore !== addressAfter) out.push(`Address: ${addressBefore} → ${addressAfter}`);
   if (before.credential !== after.credential) out.push(`Credential: ${show(before.credential)} → ${show(after.credential)}`);
-  if (before.service_header !== after.service_header || before.service_value_format !== after.service_value_format) {
+  if (header(before) !== header(after)) {
     out.push(`Token header: ${header(before)} → ${header(after)}`);
   }
   if (rb.method !== ra.method) out.push(`Request: ${show(rb.method)} → ${show(ra.method)}`);
@@ -94,7 +95,7 @@ export function shapeChanges(before: ContractShape, after: ContractShape): strin
   if (before.contract_format !== after.contract_format) out.push(`Format: ${show(before.contract_format)} → ${show(after.contract_format)}`);
 
   // Anything else (a key we don't describe yet): say so rather than claim "no changes".
-  const known = new Set(['contract_format', 'feed_type', 'base_url', 'credential', 'service_header', 'service_value_format', 'request', 'fields', 'call_rules']);
+  const known = new Set(['contract_format', 'feed_type', 'base_url', 'credential', 'service_header', 'service_value_format', 'user_header', 'user_value_format', 'request', 'fields', 'call_rules']);
   const others = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !known.has(k) && canonicalJson(before[k]) !== canonicalJson(after[k]));
   for (const key of others.sort()) out.push(`${key} changed`);
   if (out.length === 0) out.push('Contract changed'); // e.g. the request's path alone moved between keys

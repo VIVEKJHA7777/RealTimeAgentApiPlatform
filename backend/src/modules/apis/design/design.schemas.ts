@@ -15,7 +15,9 @@ const fieldSchema = z.object({
   // Jivox schema column this value fills (contract `fields[].column_name`), e.g. "current_price".
   jivoxColumn: z.string().trim().min(1, 'Choose a Jivox field').max(100),
   // A column of the API's data, ANY name ("priceUSD", "Product Title"...). R3
-  sourceColumn: z.string().min(1, 'Choose a column of your data').max(200),
+  // 9.4b (D9-15): null = "Public value: none", allowed only on a field with a member value source: a signed-in
+  // person with a member row gets theirs, everyone else the field's default / empty rule.
+  sourceColumn: z.string().min(1, 'Choose a column of your data').max(200).nullable(),
   responseKey,
   // How our API converts and sends the value.
   type: z.enum(FIELD_TYPES, 'Type must be one of: string, int, float, boolean, image, array, date'),
@@ -32,6 +34,21 @@ const fieldSchema = z.object({
   //   empty_string → the key is sent with "" (the default for new AND older fields)
   //   omit         → the key is left out (strict, the old behaviour)
   onEmpty: z.enum(['empty_string', 'omit'], 'onEmpty must be empty_string or omit').default('empty_string'),
+  // Phase 9 (task 9.2c): where a SIGNED-IN user's value comes from, before the public sourceColumn:
+  //   offers (that person + this product) → profile (that person) → sourceColumn → default (D9-3).
+  // Columns of the member files chosen in the API's login settings. Left out (every field before 9.2c) =
+  // exactly as before: no key is stored. Used by /v1 from task 9.4.
+  member: z
+    .object({
+      offers: z.string().min(1, 'Choose a column of the member offers file').max(200).optional(),
+      profile: z.string().min(1, 'Choose a column of the member profile file').max(200).optional(),
+    }, 'member must be an object')
+    .strict() // only offers and profile
+    .refine((m) => m.offers !== undefined || m.profile !== undefined, 'member needs offers, profile or both (or leave member out)')
+    .optional(),
+}).refine((f) => f.sourceColumn !== null || f.member !== undefined, {
+  path: ['sourceColumn'],
+  message: 'Choose a column of your data (only a field with a personal value may have none)',
 });
 
 // HOW Jivox calls the API: a contract/1 request template (P3-14). Only the shape here; the
@@ -80,6 +97,9 @@ export const previewSchema = z.object({
     .min(1, 'Send at least one id (or leave ids out)')
     .max(100, 'At most 100 ids')
     .optional(),
+  // 9.5 "Preview as member": the signed-in user to answer as (the value their token's user claim gives, e.g. the
+  // email; trimmed + lower-cased like /v1). Left out = not signed in (the public answer, as before).
+  asMember: z.string().trim().min(1, 'Enter the member (e.g. their email)').max(320).optional(),
 });
 export type PreviewInput = z.infer<typeof previewSchema>;
 

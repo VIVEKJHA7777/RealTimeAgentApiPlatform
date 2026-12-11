@@ -1,0 +1,6 @@
+customer_email,product_code,member_price,offer_text
+anita@brandstore.test,SKU-1001,70.00,10% off for Gold
+anita@brandstore.test,SKU-1002,,
+rahul@brandstore.test,SKU-1002,111.11,Free shipping
+rahul@brandstore.test,SKU-1005,abc,Weird price
+meera@brandstore.test,SKU-9999,1.00,not a product

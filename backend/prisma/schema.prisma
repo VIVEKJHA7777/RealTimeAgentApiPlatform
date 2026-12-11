@@ -72,31 +72,39 @@ model Organization {
 
 // Data that APIs answer from (e.g. an uploaded CSV). Belongs to a brand; several APIs can use it.
 model DataSource {
-  id               String    @id @default(cuid())
-  organizationId   String    @map("organization_id")
+  id               String         @id @default(cuid())
+  organizationId   String         @map("organization_id")
   name             String
   // Which connector produced the data: "csv" today; "json", "google_sheet"... later.
   // Plain text (not an enum) on purpose: adding a new source needs no database migration.
   kind             String
   // Connector-specific settings (e.g. a Google Sheet URL). Empty for uploaded files.
-  config           Json      @default("{}")
+  config           Json           @default("{}")
   // The column whose value identifies a row (e.g. "sku"). Fixed after creation.
-  idColumn         String    @map("id_column")
+  idColumn         String         @map("id_column")
   // ["sku", "name", "price", ...]: column names in file order (from the active version)
-  columns          Json      @default("[]")
-  rowCount         Int       @default(0) @map("row_count")
+  columns          Json           @default("[]")
+  rowCount         Int            @default(0) @map("row_count")
   // Which version of the rows is live. Null until the first import succeeds.
   // An import writes a NEW generation, then switches this number in one tiny update,
   // so readers always see one complete version, never half of an import.
-  activeGeneration Int?      @map("active_generation")
-  lastImportAt     DateTime? @map("last_import_at") @db.Timestamptz(3)
-  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  activeGeneration Int?           @map("active_generation")
+  lastImportAt     DateTime?      @map("last_import_at") @db.Timestamptz(3)
+  // Phase 9 (D9-8): what the rows are. public = product data, as before (every existing source).
+  // member_profile: one row per person, idColumn = the user column (e.g. "email").
+  // member_offers: one row per person + product: idColumn = the user column, productColumn = the product id.
+  role             DataSourceRole @default(public)
+  productColumn    String?        @map("product_column") // only for member_offers (checked by Postgres)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  records      DataRecord[]
-  imports      DataImport[]
-  apis         Api[]
+  organization     Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  records          DataRecord[]
+  imports          DataImport[]
+  apis             Api[]
+  // Phase 9: login settings using this source as member data (a source in use can't be deleted)
+  memberProfileFor ApiUserLogin[] @relation("memberProfile")
+  memberOffersFor  ApiUserLogin[] @relation("memberOffers")
 
   @@unique([organizationId, name]) // no two data sources with the same name in one brand
   @@unique([id, organizationId]) // target of the composite foreign keys below
@@ -220,18 +228,20 @@ model Api {
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   // Composite key: an API can only use a data source of its own brand (enforced by Postgres).
   // NoAction: a data source used by an API can't be deleted (checked at the end of the statement,
   // so deleting a whole brand, which removes APIs and data sources together, still works).
-  dataSource   DataSource   @relation(fields: [dataSourceId, organizationId], references: [id, organizationId], onDelete: NoAction)
+  dataSource   DataSource      @relation(fields: [dataSourceId, organizationId], references: [id, organizationId], onDelete: NoAction)
   tokens       ApiToken[]
   recentCalls  ApiRecentCalls?
   jivoxAgents  JivoxAgent[]
   callLogs     ApiCallLog[]
   testSwitches ApiTestSwitch[]
+  userLogin    ApiUserLogin? // Phase 9: no row = no user login (exactly as before)
 
   @@unique([organizationId, slug])
+  @@unique([id, organizationId]) // Phase 9: target of api_user_login's composite key (same brand)
   @@index([dataSourceId])
   @@map("apis")
 }
@@ -290,36 +300,36 @@ model ApiRecentCalls {
 // The agent's MCP access key (from Studio's "access keys") is kept encrypted (lib/secret-box.ts,
 // bound to this row's id) and never shown again; the hint is its last 2 characters.
 model JivoxAgent {
-  id                 String    @id @default(cuid())
-  apiId              String    @map("api_id")
-  name               String // unique per API, any case (hand-written index)
-  brandstore         String? // a label only, e.g. "axas-c63e9"
+  id                        String    @id @default(cuid())
+  apiId                     String    @map("api_id")
+  name                      String // unique per API, any case (hand-written index)
+  brandstore                String? // a label only, e.g. "axas-c63e9"
   // Jivox column names this agent is bound to (from Jivox, or picked by hand until a key is saved).
-  fields             String[]  @default([])
+  fields                    String[]  @default([])
   // The token Jivox uses for this agent (the user pastes it in Studio). Must be a token of THIS API.
-  tokenId            String?   @map("token_id")
-  mcpUrl             String?   @map("mcp_url")
-  accessKeyEncrypted String?   @map("access_key_encrypted")
-  accessKeyHint      String?   @map("access_key_hint")
-  sampleIds          String[]  @default([]) @map("sample_ids") // empty = the first 2 rows
+  tokenId                   String?   @map("token_id")
+  mcpUrl                    String?   @map("mcp_url")
+  accessKeyEncrypted        String?   @map("access_key_encrypted")
+  accessKeyHint             String?   @map("access_key_hint")
+  sampleIds                 String[]  @default([]) @map("sample_ids") // empty = the first 2 rows
   // What Jivox last told us about the agent (feed type, id column, bound fields, schema), and when.
-  agentInfo          Json?     @map("agent_info")
-  agentInfoAt        DateTime? @map("agent_info_at") @db.Timestamptz(3)
-  lastError          String?   @map("last_error")
+  agentInfo                 Json?     @map("agent_info")
+  agentInfoAt               DateTime? @map("agent_info_at") @db.Timestamptz(3)
+  lastError                 String?   @map("last_error")
   // The contract the user last took out (5.6): copied or downloaded. Its shape (the document
   // without the sample answer / sample request) is compared with today's to say "out of date".
   lastContractAt            DateTime? @map("last_contract_at") @db.Timestamptz(3)
   lastContractHow           String?   @map("last_contract_how") // copy | download (Phase 6: submit)
   lastContractDesignVersion Int?      @map("last_contract_design_version")
   lastContractShape         Json?     @map("last_contract_shape")
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                 DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   api     Api                   @relation(fields: [apiId], references: [id], onDelete: Cascade)
   actions JivoxContractAction[]
   // NoAction: tokens are only ever deleted together with their API (which deletes its agents in
   // the same statement); revoked tokens stay as rows. Checked at the end of the statement.
-  token ApiToken? @relation(fields: [tokenId, apiId], references: [id, apiId], onDelete: NoAction)
+  token   ApiToken?             @relation(fields: [tokenId, apiId], references: [id, apiId], onDelete: NoAction)
 
   @@index([apiId, createdAt]) // the API's agent list, oldest first
   @@map("jivox_agents")
@@ -374,6 +384,10 @@ model ApiCallLog {
   tokenKind       String?  @map("token_kind") // this_api | other_api | unknown | not_checked | none
   tokenName       String?  @map("token_name") // never the token
   tokenId         String?  @map("token_id") // which token of this API (no link: the log is history) 7.3
+  // Phase 9 (9.3): a call with a signed-in user's token (token_kind = user): WHO (the chosen claim's value,
+  // e.g. the email, D9-11) and what was checked (issuer, client, scope, expiry, result). Never the token.
+  userRef         String?  @map("user_ref")
+  userCheck       Json?    @map("user_check")
   header          String? // x_api_key | bearer: where the token was sent
   ids             String[] @default([]) // the first 100
   idCount         Int?     @map("id_count")
@@ -423,4 +437,54 @@ model ApiTestSwitch {
 
   @@unique([apiId, kind])
   @@map("api_test_switches")
+}
+
+// ─────────────────────────────── Phase 9: user login ───────────────────────────────
+
+// What a data source's rows are (D9-8). Existing sources are all public.
+enum DataSourceRole {
+  public
+  member_profile
+  member_offers
+
+  @@map("data_source_role")
+}
+
+// Which claim of the user's access token names the user (matched to member keys after trim +
+// lowercase, D9-9). email is our default (D9-4); sub for a real brand's identity provider.
+enum UserClaim {
+  email
+  sub
+  preferred_username
+
+  @@map("user_claim")
+}
+
+// An API's user-login settings (Phase 9). No row, or enabled = false: /v1 works exactly as before.
+// The issuer / jwks_url come from the identity provider's discovery document (Test connection, 9.2b).
+model ApiUserLogin {
+  apiId                 String    @id @map("api_id")
+  organizationId        String    @map("organization_id") // = the API's brand (composite keys below)
+  enabled               Boolean   @default(false)
+  discoveryUrl          String?   @map("discovery_url")
+  issuer                String? // the token's iss must equal this
+  jwksUrl               String?   @map("jwks_url") // public signing keys
+  audience              String? // the token's aud must include this (e.g. brandstore-api)
+  requiredScope         String?   @map("required_scope") // e.g. loyalty.read; missing → 403
+  allowedClients        String[]  @default([]) @map("allowed_clients") // the token's azp must be one (empty = any)
+  userClaim             UserClaim @default(email) @map("user_claim")
+  memberProfileSourceId String?   @map("member_profile_source_id")
+  memberOffersSourceId  String?   @map("member_offers_source_id")
+  // +1 on every save; a save must send the version it loaded (409 like the Design tab)
+  version               Int       @default(0)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // the API and its member sources are of the SAME brand (enforced by Postgres)
+  api           Api         @relation(fields: [apiId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  memberProfile DataSource? @relation("memberProfile", fields: [memberProfileSourceId, organizationId], references: [id, organizationId], onDelete: NoAction)
+  memberOffers  DataSource? @relation("memberOffers", fields: [memberOffersSourceId, organizationId], references: [id, organizationId], onDelete: NoAction)
+
+  @@unique([apiId, organizationId]) // needed by Prisma for the one-to-one composite key (api_id alone is the key)
+  @@map("api_user_login")
 }

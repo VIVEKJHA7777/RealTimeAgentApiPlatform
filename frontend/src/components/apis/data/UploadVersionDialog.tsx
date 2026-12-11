@@ -32,7 +32,7 @@ export function UploadVersionDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
   brandSlug: string
-  api: Api
+  api: Api | null // null: from the brand page (member files, 9.4c)
   dataSource: DataSource
   onStarted: () => Promise<void> | void
 }) {
@@ -67,7 +67,7 @@ function UploadForm({
   onStarted,
 }: {
   brandSlug: string
-  api: Api
+  api: Api | null
   dataSource: DataSource
   onUploadingChange: (uploading: boolean) => void
   onClose: () => void
@@ -80,7 +80,7 @@ function UploadForm({
   const abortRef = useRef<AbortController | null>(null)
   useEffect(() => () => abortRef.current?.abort(), []) // closing the dialog cancels the upload
 
-  const others = dataSource.usedBy.filter((ref) => ref.id !== api.id)
+  const others = dataSource.usedBy.filter((ref) => ref.id !== api?.id)
 
   // What the file means for this data source (only once its preview is ready).
   const checks =
@@ -91,7 +91,11 @@ function UploadForm({
           const lower = new Set(columns.map((c) => c.toLowerCase()))
           return {
             idColumn,
-            idUsable: idColumn !== null && upload.preview.idCandidates.includes(idColumn),
+            // 9.4c: in an offers file the person repeats (one row per product): the import checks the PAIRS;
+            // it needs the product column too
+            idUsable: idColumn !== null && (dataSource.role === 'member_offers'
+              ? findIdColumn(columns, dataSource.productColumn ?? '') !== null
+              : upload.preview.idCandidates.includes(idColumn)),
             added: columns.filter((c) => !dataSource.columns.some((old) => old.toLowerCase() === c.toLowerCase())),
             missing: dataSource.columns.filter((old) => !lower.has(old.toLowerCase())),
             problems: upload.preview.problems,
@@ -138,9 +142,15 @@ function UploadForm({
       <DialogHeader>
         <DialogTitle>Upload a new version</DialogTitle>
         <DialogDescription>
-          Of <span className="font-medium text-foreground">{dataSource.name}</span> · id column{' '}
-          <span className="font-mono text-foreground">{dataSource.idColumn}</span>. The current version stays live until the
-          new one is imported.
+          Of <span className="font-medium text-foreground">{dataSource.name}</span> ·{' '}
+          {dataSource.role ? 'person column' : 'id column'}{' '}
+          <span className="font-mono text-foreground">{dataSource.idColumn}</span>
+          {dataSource.role === 'member_offers' && (
+            <>
+              {' '}· product column <span className="font-mono text-foreground">{dataSource.productColumn}</span>
+            </>
+          )}
+          . The current version stays live until the new one is imported.
         </DialogDescription>
       </DialogHeader>
 
@@ -222,7 +232,9 @@ function UploadForm({
                 ? `The id column "${dataSource.idColumn}" isn't in this file. Every version needs it.`
                 : !checks.idUsable
                   ? `"${checks.idColumn}" is empty or repeats in the first rows, so the import would fail.`
-                  : `Id column "${checks.idColumn}" found`}
+                  : dataSource.role === 'member_offers'
+                    ? `Person column "${checks.idColumn}" and product column "${dataSource.productColumn}" found (each person + product once: checked by the import)`
+                    : `${dataSource.role ? 'Person' : 'Id'} column "${checks.idColumn}" found`}
             </Check>
             {checks.added.length === 0 && checks.missing.length === 0 ? (
               <Check ok>Same columns as now</Check>

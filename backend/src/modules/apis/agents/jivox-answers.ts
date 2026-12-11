@@ -100,7 +100,7 @@ const BY_CODE: Record<string, Hint> = {
   MANDATORY_FIELD: { text: 'A mandatory field is in the contract: mandatory fields come from the feed, never from a Real Time Agent.', place: 'agent' },
   UNKNOWN_FIELD: { text: 'A field Jivox doesn\'t know is in the contract: check the agent\'s fields.', place: 'agent' },
   FEED_TYPE: { text: 'The agent serves another feed type: use an API of that feed type.', place: 'agent' },
-  CREDENTIAL: { text: 'The credential doesn\'t match the agent\'s (we always send "service").', place: 'agent' },
+  CREDENTIAL: { text: 'The credential doesn\'t match the agent\'s in Studio. The contract says "user" when user login is ON for this API, else "service": switch login for this API, or change the agent in Studio.', place: 'agent' },
   ID_PLACEHOLDER: { text: 'The request template\'s {item_id}: fix it on the Design tab (How Jivox calls it).', place: 'design' },
   BAD_META: { text: 'A context value in the request template isn\'t allowed: fix it on the Design tab.', place: 'design' },
   BAD_MAX_IDS: { text: 'Max ids per call: fix it on the Design tab (1–100).', place: 'design' },

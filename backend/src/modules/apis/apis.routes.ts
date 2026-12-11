@@ -10,6 +10,7 @@ import * as logsController from './logs/logs.controller.js';
 import * as switchesController from './switches/switches.controller.js';
 import * as testingController from './testing/testing.controller.js';
 import * as tokensController from './tokens/tokens.controller.js';
+import * as userLoginController from './user-login/user-login.controller.js';
 
 // mergeParams: lets requireOrganization see :slug from the mount path.
 export const apisRouter = Router({ mergeParams: true });
@@ -31,6 +32,8 @@ apisRouter.get('/:apiSlug/design/columns', requireApi, designController.columns)
 apisRouter.post('/:apiSlug/design/check-values', requireApi, designController.checkValues);
 // Task 3.5: example request + the real answer for a design (nothing saved).
 apisRouter.post('/:apiSlug/design/preview', requireApi, designController.preview);
+// Phase 9 (task 9.5): the people in the API's member files, for the preview's "Preview as".
+apisRouter.get('/:apiSlug/design/members', requireApi, designController.members);
 
 // Phase 4 (task 4.2): the API's tokens (what Jivox sends to /v1) and how it sends them.
 apisRouter.get('/:apiSlug/tokens', requireApi, tokensController.list);
@@ -61,6 +64,14 @@ apisRouter.get('/:apiSlug/switches', requireApi, switchesController.list);
 apisRouter.put('/:apiSlug/switches/:kind', requireApi, switchesController.set);
 apisRouter.delete('/:apiSlug/switches/:kind', requireApi, switchesController.turnOff);
 apisRouter.delete('/:apiSlug/switches', requireApi, switchesController.turnOff);
+
+// Phase 9 (task 9.2b): user-login settings (who may call /v1 as a signed-in user; used by /v1 from 9.3)
+// and Test connection (reads the identity provider's discovery document + signing keys; nothing saved).
+apisRouter.get('/:apiSlug/user-login', requireApi, userLoginController.get);
+apisRouter.put('/:apiSlug/user-login', requireApi, userLoginController.save);
+apisRouter.post('/:apiSlug/user-login/test-connection', requireApi, userLoginController.testConnection);
+// 9.7b: check a pasted access token like /v1 would (the Login tab's "Try a token")
+apisRouter.post('/:apiSlug/user-login/try-token', requireApi, userLoginController.tryToken);
 
 // Phase 5 (task 5.2): the Jivox Real Time Agents this API serves (many per API), and the read-only
 // "Read from Jivox" (feed type, id column, bound fields, live tiers, contracts).

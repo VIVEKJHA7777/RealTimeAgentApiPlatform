@@ -32,21 +32,22 @@ export function useDesignPreview(
   ids: string[],
   context: string,
   enabled: boolean,
+  asMember = '', // 9.5: "Preview as" ('' = not signed in)
 ) {
   // `enabled` is part of the key: the debounced key lags ~0.6 s behind, so checking `enabled`
   // alone would still send the placeholder draft once loading finishes.
-  const key = JSON.stringify({ design, ids, context, enabled })
+  const key = JSON.stringify({ design, ids, context, enabled, asMember })
   const debouncedKey = useDebouncedValue(key, 600)
   const [result, setResult] = useState<{ key: string; state: PreviewState } | null>(null)
   const latest = useRef(0)
   const [retry, setRetry] = useState(0)
 
   useEffect(() => {
-    const input = JSON.parse(debouncedKey) as { design: DesignInput; ids: string[]; enabled: boolean }
+    const input = JSON.parse(debouncedKey) as { design: DesignInput; ids: string[]; enabled: boolean; asMember: string }
     if (!input.enabled) return
     const request = ++latest.current
     designApi
-      .preview(brandSlug, apiSlug, { design: input.design, ids: input.ids.length > 0 ? input.ids : undefined })
+      .preview(brandSlug, apiSlug, { design: input.design, ids: input.ids.length > 0 ? input.ids : undefined, ...(input.asMember.trim() && { asMember: input.asMember.trim() }) })
       .then((preview): PreviewState => ({ status: 'ok', preview }))
       .catch((err: unknown): PreviewState => {
         const error = err instanceof ApiError ? err : new ApiError(0, 'UNKNOWN', 'Something went wrong')

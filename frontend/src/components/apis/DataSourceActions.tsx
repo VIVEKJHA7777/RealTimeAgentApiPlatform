@@ -1,4 +1,5 @@
-import { Download, Ellipsis, Loader2, Trash2 } from 'lucide-react'
+import { Download, Ellipsis, Loader2, Trash2, Upload } from 'lucide-react'
+import { UploadVersionDialog } from './data/UploadVersionDialog'
 import { useRef, useState, type MouseEvent } from 'react'
 import { toast } from 'sonner'
 import {
@@ -37,6 +38,7 @@ export function DataSourceActions({
   onDeleted: () => Promise<void> | void
 }) {
   const [confirming, setConfirming] = useState(false)
+  const [versionOpen, setVersionOpen] = useState(false) // 9.4c: member files get new versions here (no API Data tab)
   const [deleting, setDeleting] = useState(false)
   const menuRef = useRef<HTMLButtonElement>(null) // keyboard focus goes back here when the dialog closes
   const used = dataSource.usedBy.length
@@ -87,6 +89,12 @@ export function DataSourceActions({
               Download CSV (no data yet)
             </DropdownMenuItem>
           )}
+          {dataSource.role && (
+            <DropdownMenuItem disabled={importing} onSelect={() => setVersionOpen(true)}>
+              <Upload />
+              Upload new version
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem variant="destructive" disabled={blockedReason !== null} onSelect={() => setConfirming(true)}>
             <Trash2 />
             Delete data
@@ -96,6 +104,10 @@ export function DataSourceActions({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+
+      {dataSource.role && (
+        <UploadVersionDialog open={versionOpen} onOpenChange={setVersionOpen} brandSlug={brandSlug} api={null} dataSource={dataSource} onStarted={onDeleted} />
+      )}
 
       <AlertDialog open={confirming} onOpenChange={(open) => !deleting && setConfirming(open)}>
         <AlertDialogContent

@@ -57,7 +57,8 @@ export function checkDesign(design: StoredDesign, ctx: DesignContext) {
     }
 
     // 2. The source must be a column of THIS data (any name; one column may feed several fields).
-    if (!columnSet.has(field.sourceColumn)) {
+    // (9.4b: null = no public column, only with a personal value: the schema checks that)
+    if (field.sourceColumn !== null && !columnSet.has(field.sourceColumn)) {
       problems.push({
         field: at('sourceColumn'),
         message:

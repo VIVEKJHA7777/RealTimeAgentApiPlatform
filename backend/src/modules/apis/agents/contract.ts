@@ -13,6 +13,8 @@
 //   - type: Jivox's type for that field (its live schema when read, else ours: all 43 matched);
 //     "not in contract" fields (R5) omit it (Jivox fills it from its schema)
 //   - no token ever appears in the document
+//   - credential (9.6, D9-16): "user" when user login is ON for the API (Jivox sends the signed-in person's
+//     token as Authorization: Bearer; its verification uses the token of Studio's Test login), else "service"
 // buildContract is pure (no database, no network): docs/test-scripts/phase-05-task-5.3-contract-lib.test.ts.
 import type { Api, JivoxAgent } from '../../../generated/prisma/client.js';
 import { env } from '../../../config/env.js';
@@ -42,6 +44,7 @@ export type ContractInput = {
   brandSlug: string;
   publicBaseUrl: string;
   authHeader: 'x_api_key' | 'bearer';
+  credential?: 'service' | 'user'; // 9.6: user = login ON for this API (left out = service, as before)
   design: StoredDesign;
   request: RequestTemplate; // the design's request (or the default one)
   agent: { fields: string[]; info: JivoxAgentInfo | null };
@@ -54,6 +57,8 @@ const HEADERS = {
   x_api_key: { service_header: 'X-Api-Key', service_value_format: '{token}' },
   bearer: { service_header: 'Authorization', service_value_format: 'Bearer {token}' },
 } as const;
+// What /v1 reads a signed-in person's token from (lib/user-token.ts): always a Bearer token
+const USER_HEADER = { user_header: 'Authorization', user_value_format: 'Bearer {token}' } as const;
 
 export function buildContract(input: ContractInput) {
   const notes: ContractNote[] = [];
@@ -123,8 +128,8 @@ export function buildContract(input: ContractInput) {
     contract_format: CONTRACT_FORMAT,
     feed_type: input.feedType,
     base_url: `${input.publicBaseUrl}/v1/${input.brandSlug}`,
-    credential: 'service',
-    ...HEADERS[input.authHeader],
+    credential: input.credential ?? 'service',
+    ...(input.credential === 'user' ? USER_HEADER : HEADERS[input.authHeader]),
     request: {
       method: input.request.method,
       path: `/${input.apiSlug}`,
@@ -178,6 +183,7 @@ export async function prepareAgentContract(api: Api, brandSlug: string, agentId:
     brandSlug,
     publicBaseUrl: env.PUBLIC_BASE_URL,
     authHeader: ctx.authHeader,
+    credential: credentialOf(ctx.userLogin),
     design: ctx.runtime.design,
     request: ctx.request,
     agent: { fields: agent.fields, info },
@@ -201,13 +207,15 @@ export async function generateAgentContract(api: Api, brandSlug: string, agentId
   };
 }
 
+export const credentialOf = (login: { enabled: boolean } | null | undefined) => (login?.enabled ? 'user' as const : 'service' as const);
+
 // ── Out of date (task 5.6) ──
 // Today's SHAPE of an agent's contract needs no data at all (only the API, its design and the
 // agent), so the agents list can say "out of date" for 20 agents without one data query.
 export type ShapeContext = Omit<ContractInput, 'agent' | 'sample' | 'answer' | 'sampleIds'>;
 
 export function shapeContextOf(
-  api: { slug: string; feedType: string; authHeader: 'x_api_key' | 'bearer'; design: StoredDesign | null; designVersion: number },
+  api: { slug: string; feedType: string; authHeader: 'x_api_key' | 'bearer'; design: StoredDesign | null; designVersion: number; loginOn?: boolean },
   brandSlug: string,
 ): ShapeContext | null {
   if (!api.design || api.designVersion === 0) return null; // no contract can be made yet
@@ -217,6 +225,7 @@ export function shapeContextOf(
     brandSlug,
     publicBaseUrl: env.PUBLIC_BASE_URL,
     authHeader: api.authHeader,
+    credential: api.loginOn ? 'user' : 'service',
     design: api.design,
     request: api.design.request ?? defaultRequest(getFeedSchema(api.feedType as never)),
   };
@@ -225,9 +234,9 @@ export function shapeContextOf(
 export async function loadShapeContext(api: Api, brandSlug: string) {
   const fresh = await prisma.api.findUnique({
     where: { id: api.id },
-    select: { slug: true, feedType: true, authHeader: true, design: true, designVersion: true },
+    select: { slug: true, feedType: true, authHeader: true, design: true, designVersion: true, userLogin: { select: { enabled: true } } },
   });
-  return fresh ? shapeContextOf({ ...fresh, design: fresh.design as StoredDesign | null }, brandSlug) : null;
+  return fresh ? shapeContextOf({ ...fresh, design: fresh.design as StoredDesign | null, loginOn: credentialOf(fresh.userLogin) === 'user' }, brandSlug) : null;
 }
 
 export function shapeFor(ctx: ShapeContext, agent: { fields: string[]; agentInfo: unknown }): ContractShape {

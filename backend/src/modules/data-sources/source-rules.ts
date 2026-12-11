@@ -99,3 +99,35 @@ function idNameScore(name: string): number {
   if (n.includes('sku') || n.includes('code')) return 1;
   return 0;
 }
+
+// ── Phase 9 (task 9.4a): a row's key by the data source's kind (role) ──
+//   public          → the id column's value, exactly as before (case and all)
+//   member_profile  → the person column, trimmed + lower-cased (D9-9: matches the token's email)
+//   member_offers   → person (lower-cased) + KEY_SEP + product (as written): one row per person + product
+// The import (and its duplicate finder) and /v1's merge build keys with the same function.
+export const KEY_SEP = '\u001f'; // the "unit separator" control character: can't come from a typed cell
+export type RoleKey = { role: 'public' | 'member_profile' | 'member_offers'; idColumn: string; productColumn: string | null };
+export const personKey = (value: string) => value.trim().toLowerCase();
+export const offerKey = (person: string, product: string) => `${personKey(person)}${KEY_SEP}${product.trim()}`;
+// "anita@x.test + SKU-1" for messages
+export const showKey = (key: string) => key.split(KEY_SEP).join(' + ');
+
+export function rowKeyer(columns: string[], ds: RoleKey, findColumn: (columns: string[], name: string) => number) {
+  const idIndex = findColumn(columns, ds.idColumn);
+  const productIndex = ds.role === 'member_offers' && ds.productColumn ? findColumn(columns, ds.productColumn) : -1;
+  return {
+    idIndex,
+    productIndex,
+    // the columns NOT stored in the row's data (the key holds them): the id / person column only
+    // (an offers file's product column stays in the data: it's shown and can be sent)
+    keyOf(values: (string | null)[]): { key: string } | { missing: string } {
+      const id = values[idIndex] ?? null;
+      if (id === null) return { missing: columns[idIndex] };
+      if (ds.role === 'public') return { key: id };
+      if (ds.role === 'member_profile') return { key: personKey(id) };
+      const product = values[productIndex] ?? null;
+      if (product === null) return { missing: columns[productIndex] };
+      return { key: offerKey(id, product) };
+    },
+  };
+}

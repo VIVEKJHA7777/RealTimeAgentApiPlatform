@@ -3,6 +3,9 @@
 // Pages never call fetch() themselves: they call the functions at the bottom of this file.
 import type {
   Api,
+  UserLoginState,
+  TestConnectionResult,
+  TryTokenResult,
   ApiErrorBody,
   ColumnTypes,
   LogDetail,
@@ -43,6 +46,7 @@ import type {
   AgentInput,
   AgentList,
 } from './api-types'
+import type { SaveLoginInput } from './user-login'
 import { uploadForm, type UploadOptions } from './upload'
 
 // Any failed call becomes an ApiError, so pages handle ONE kind of error.
@@ -221,12 +225,15 @@ export const dataSourcesApi = {
   // Creates the data source and starts its first import (202: the import runs in the background).
   create: (
     brandSlug: string,
-    input: { file: File; idColumn: string; name: string },
+    input: { file: File; idColumn: string; name: string; role?: 'public' | 'member_profile' | 'member_offers'; productColumn?: string },
     options?: UploadOptions,
   ) => {
     const form = new FormData()
     form.append('idColumn', input.idColumn)
     form.append('name', input.name)
+    // Phase 9 (9.4c): member files (left out = products, exactly as before)
+    if (input.role && input.role !== 'public') form.append('role', input.role)
+    if (input.productColumn) form.append('productColumn', input.productColumn)
     form.append('file', input.file, input.file.name)
     return uploadForm<{ dataSource: DataSource; import: DataImport }>(
       `${brandPath(brandSlug)}/data-sources`,
@@ -275,8 +282,12 @@ export const designApi = {
       body: { fields },
     }),
   // Nothing is saved: the design being edited + optional ids.
-  preview: (brandSlug: string, apiSlug: string, input: { design: DesignInput; ids?: string[] }) =>
+  // asMember (9.5): answer as this signed-in member (their email / user claim value); left out = not signed in
+  preview: (brandSlug: string, apiSlug: string, input: { design: DesignInput; ids?: string[]; asMember?: string }) =>
     apiFetch<DesignPreview>(`${designPath(brandSlug, apiSlug)}/preview`, { method: 'POST', body: input }),
+  // 9.5: the people in the API's member files (≤ 20, sorted; search = a prefix of the email)
+  members: (brandSlug: string, apiSlug: string, search: string) =>
+    apiFetch<{ members: string[]; filesChosen: boolean }>(`${designPath(brandSlug, apiSlug)}/members?search=${encodeURIComponent(search)}`),
 }
 
 // ---------- Tokens (Phase 4, task 4.2 endpoints; screens 4.6) ----------
@@ -392,3 +403,16 @@ export const agentsApi = {
     apiFetch<{ agent: Agent }>(`${agentPath(brandSlug, apiSlug, agentId)}/contract/taken`, { method: 'POST', body: input }),
 }
 
+
+// ---------- User login (Phase 9) ----------
+// The Design tab reads them (9.4d: the chosen member files' columns); the Login tab (9.7) edits them.
+const loginPath = (brandSlug: string, apiSlug: string) => `${brandPath(brandSlug)}/apis/${encodeURIComponent(apiSlug)}/user-login`
+export const userLoginApi = {
+  get: (brandSlug: string, apiSlug: string) => apiFetch<UserLoginState>(loginPath(brandSlug, apiSlug)),
+  save: (brandSlug: string, apiSlug: string, input: SaveLoginInput) =>
+    apiFetch<UserLoginState>(loginPath(brandSlug, apiSlug), { method: 'PUT', body: input }),
+  testConnection: (brandSlug: string, apiSlug: string, input: { discoveryUrl: string; requiredScope?: string | null }) =>
+    apiFetch<TestConnectionResult>(`${loginPath(brandSlug, apiSlug)}/test-connection`, { method: 'POST', body: input }),
+  tryToken: (brandSlug: string, apiSlug: string, token: string) =>
+    apiFetch<TryTokenResult>(`${loginPath(brandSlug, apiSlug)}/try-token`, { method: 'POST', body: { token } }),
+}

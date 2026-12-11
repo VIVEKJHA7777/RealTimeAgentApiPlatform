@@ -1,9 +1,11 @@
 import { ChevronRight, Database, Link2, Plus, SearchX, Upload, type LucideIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { Link, useParams } from 'react-router'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { ApiCard } from '@/components/apis/ApiCard'
 import { DataSourceList } from '@/components/apis/DataSourceList'
+import { UploadFileDialog } from '@/components/apis/data/UploadFileDialog'
 import { isImportActive } from '@/lib/imports'
+import { KINDS, type FileKind } from '@/lib/member-files'
 import { BrandAvatar } from '@/components/brands/BrandAvatar'
 import { CopyButton } from '@/components/CopyButton'
 import { EmptyState, ErrorState } from '@/components/PageStates'
@@ -78,6 +80,20 @@ function BrandDetails({ organization }: { organization: Organization }) {
   const importing = content.data?.dataSources.some((ds) => isImportActive(ds.latestImport)) ?? false
   usePolling(importing, 1500, content.refresh)
 
+  const [uploadOpen, setUploadOpen] = useState(false) // 9.4c: upload a product or member file
+  // A link can open it with a kind picked: /brands/:slug?upload=member_profile (the API's Data tab, the Login tab)
+  const [params, setParams] = useSearchParams()
+  const [uploadKind, setUploadKind] = useState<FileKind | undefined>(undefined)
+  const asked = params.get('upload')
+  useEffect(() => {
+    if (!asked) return
+    const kind = KINDS.find((k) => k.kind === asked)?.kind
+    if (kind) {
+      setUploadKind(kind)
+      setUploadOpen(true)
+    }
+    setParams((p) => { p.delete('upload'); return p }, { replace: true })
+  }, [asked, setParams])
   const createApiButton = (
     <Button asChild size="lg" className="h-9">
       <Link to={`/brands/${brandSlug}/apis/new`}>
@@ -148,10 +164,28 @@ function BrandDetails({ organization }: { organization: Organization }) {
 
       {content.data && content.data.dataSources.length > 0 && (
         <section aria-labelledby="data-heading">
-          <h2 id="data-heading" className="text-lg font-semibold">
-            Data
-          </h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">Uploaded files. Several APIs can answer from the same data.</p>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 id="data-heading" className="text-lg font-semibold">
+                Data
+              </h2>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                Uploaded files. Several APIs can answer from the same data; member files personalize answers for signed-in users.
+              </p>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => { setUploadKind(undefined); setUploadOpen(true) }}>
+              <Upload />
+              Upload file
+            </Button>
+          </div>
+          <UploadFileDialog
+            open={uploadOpen}
+            onOpenChange={(open) => { setUploadOpen(open); if (!open) setUploadKind(undefined) }}
+            initialKind={uploadKind}
+            brandSlug={brandSlug}
+            dataSources={content.data.dataSources}
+            onCreated={content.refresh}
+          />
           <div className="mt-4">
             <DataSourceList brandSlug={brandSlug} dataSources={content.data.dataSources} onChanged={content.refresh} />
           </div>

@@ -186,8 +186,9 @@ check "  the old version's rows are removed shortly after" 500000 "$(sql "SELECT
 echo "H. Download limits + cancelled downloads"
 for n in 1 2 3 4 5 6; do curl -s -o /dev/null -w '%{http_code}\n' --limit-rate 100k --max-time 3 -b $T/a "$(DSURL)/$DSB/download" >> $T/par & done; wait
 check "6 slow downloads at once → 4 start (200), 2 × 429 TOO_MANY_DOWNLOADS" "4×200 2×429 " "$(sort $T/par | uniq -c | awk '{printf "%s×%s ", $1, $2}')"
-sleep 1
-check "  cancelled downloads gave their slots + DB connections back (no COPY still running)" 0 "$(sql "SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'COPY (%' AND state <> 'idle'")"
+# Freed when Postgres notices the closed socket: ~1 s alone, longer while the full run loads the machine. Wait up to 10 s.
+COPIES=""; for i in $(seq 1 50); do COPIES=$(sql "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND query LIKE 'COPY (%' AND state <> 'idle'"); [ "$COPIES" == 0 ] && break; sleep 0.2; done
+check "  cancelled downloads gave their slots + DB connections back (no COPY still running)" 0 "$COPIES"
 check "  a new download works again, complete" "200 same" "$(download $DSB $T/again.csv) $(cmp -s $T/again.csv /tmp/products-500k-eur.csv && echo same || echo different)"
 check "  429 answer is JSON with the error shape" "TOO_MANY_DOWNLOADS" "$(for n in 1 2 3 4; do curl -s -o /dev/null --limit-rate 50k --max-time 3 -b $T/a "$(DSURL)/$DSB/download" & done; sleep 0.5; curl -s -b $T/a "$(DSURL)/$DSB/download" | json .error.code; wait)"
 

@@ -70,6 +70,9 @@ export type DataSource = {
   createdAt: string
   usedBy: ApiRef[]
   latestImport: DataImport | null
+  // Phase 9 (9.4a): only member files say what they are; product files have neither (= products)
+  role?: 'member_profile' | 'member_offers'
+  productColumn?: string | null // member offers: the product column (idColumn is the person column)
 }
 
 // POST /data-sources/preview → { preview }   (nothing is saved)
@@ -130,7 +133,7 @@ export type FeedSchema = { feedType: FeedType; idColumn: string; fields: JivoxFi
 // One sent field: which Jivox column it fills, from which of our columns, under which key.
 export type DesignField = {
   jivoxColumn: string
-  sourceColumn: string
+  sourceColumn: string | null // null = "Public value: none" (members only, 9.4b): only with `member`
   responseKey: string
   type: FieldType
   typeInContract: boolean // false = the contract leaves `type` out (Jivox uses its own)
@@ -139,6 +142,9 @@ export type DesignField = {
   onMismatch: 'send' | 'default'
   // No value and no default: "empty_string" = sent as "" (the default) · "omit" = the key is left out
   onEmpty: 'empty_string' | 'omit'
+  // Phase 9 (9.2c): a signed-in user's value from the member files (offers → profile → sourceColumn → default).
+  // Only on fields that have one; kept as-is by the editor (the screen for it is task 9.5).
+  member?: { offers?: string; profile?: string }
 }
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
@@ -227,6 +233,8 @@ export type DesignPreview = {
   responseHeaders: Record<string, string>
   notes: { id: string; responseKey: string; column: string; value: string | null; used: string }[]
   warnings: string[]
+  // 9.5: who the answer is for (null = not signed in) and what was found for them
+  member?: { user: string; filesChosen: boolean; profile: boolean; offers: number } | null
 }
 
 // ── Phase 4: API tokens (task 4.2 backend; screens in 4.6) ──
@@ -280,7 +288,7 @@ export type SelfCheckResult = {
   durationMs: number | null
 }
 // GET …/recent-calls (task 4.8b): the last 5 calls to the live URL, newest first. Never a token.
-export type RecentCallTokenKind = 'this_api' | 'other_api' | 'unknown' | 'not_checked' | 'none'
+export type RecentCallTokenKind = 'this_api' | 'other_api' | 'unknown' | 'not_checked' | 'none' | 'user' // user: a signed-in user's token (9.3)
 export type RecentCall = {
   id: string
   at: string
@@ -292,6 +300,7 @@ export type RecentCall = {
   errorMessage: string | null
   tokenKind: RecentCallTokenKind
   tokenName: string | null // only for this_api
+  userRef?: string | null // only for user (9.3)
   header: 'x_api_key' | 'bearer' | null
   idCount: number | null // null = failed before the ids were read
   ids: string[] // the first 10
@@ -329,6 +338,8 @@ export type LogEntry = {
   tokenKind: RecentCallTokenKind | null
   tokenId: string | null
   tokenName: string | null // the token's name at the time of the call
+  userRef?: string | null // 9.3: only on a signed-in user's call
+  userCheck?: { result: string; reason?: string } | null
   header: 'x_api_key' | 'bearer' | null
   idCount: number | null
   ids: string[] // the first 5 (all, up to 100, in LogDetail)
@@ -501,8 +512,11 @@ export type ContractDocument = {
   contract_format: string
   feed_type: string
   base_url: string
-  service_header: string
-  service_value_format: string
+  credential: 'service' | 'user' // 9.6: user = login ON for the API
+  service_header?: string // with service
+  service_value_format?: string
+  user_header?: string // with user: Authorization
+  user_value_format?: string // Bearer {token}
   request: { method: 'GET' | 'POST'; path: string; query?: Record<string, unknown>; body?: unknown }
   fields: { column_name: string; at: string; type?: string; default_value: string }[]
   call_rules: { max_ids_per_call: number }
@@ -536,3 +550,60 @@ export type AgentCheck = {
   contract: ContractState
 }
 
+
+// GET /apis/:apiSlug/user-login (Phase 9, 9.2b): the API's login settings + the brand's member files.
+export type MemberSource = {
+  id: string
+  name: string
+  role: 'member_profile' | 'member_offers'
+  idColumn: string
+  productColumn: string | null
+  columns: string[]
+  rowCount: number
+  hasData: boolean
+}
+export type UserLoginSettings = {
+  enabled: boolean
+  discoveryUrl: string | null
+  issuer: string | null
+  jwksUrl: string | null
+  audience: string | null
+  requiredScope: string | null
+  allowedClients: string[]
+  userClaim: 'email' | 'sub' | 'preferred_username'
+  memberProfileSourceId: string | null
+  memberOffersSourceId: string | null
+  version: number
+  updatedAt: string | null
+}
+export type UserLoginState = { userLogin: UserLoginSettings; memberSources: MemberSource[] }
+// POST …/user-login/try-token (9.7b): a pasted token checked like /v1 would, with the SAVED settings
+export type TryTokenResult = {
+  ok: boolean
+  status: number // what /v1 would answer (200 / 401 / 403 / 503)
+  code: string | null
+  message: string
+  loginEnabled: boolean
+  user: string | null
+  expiresAt: string | null
+  check: { kid?: string | null; alg?: string | null; typ?: string | null; iss?: string | null; azp?: string | null; aud?: string[]; scope?: string | null; sub?: string | null } | null
+  members: { person: string; profileChosen: boolean; offersChosen: boolean; profile: boolean; offers: number } | null
+}
+// POST …/user-login/test-connection (9.2b): a failed test is still an answer (ok false + problems)
+export type TestConnectionResult = {
+  ok: boolean
+  steps: { step: 'discovery' | 'keys'; ok: boolean; ms: number; attempts: number; message: string }[]
+  problems: string[]
+  warnings: string[]
+  found: null | {
+    issuer: string
+    jwksUrl: string
+    authorizationEndpoint: string | null
+    tokenEndpoint: string | null
+    userinfoEndpoint: string | null
+    scopesSupported: string[]
+    pkceS256: boolean
+    keys: { kid: string | null; kty: string | null; alg: string | null; use: string | null }[]
+    rs256Keys: number
+  }
+}

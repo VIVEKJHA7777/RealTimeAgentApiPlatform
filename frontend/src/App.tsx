@@ -6,6 +6,7 @@ import { OverviewTab } from '@/components/apis/api-page/OverviewTab'
 import { DataTab } from '@/components/apis/data/DataTab'
 import { DesignTab } from '@/components/apis/design/DesignTab'
 import { JivoxTab } from '@/components/apis/jivox/JivoxTab'
+import { LoginTab } from '@/components/apis/login/LoginTab'
 import { LogsTab } from '@/components/apis/call-log/LogsTab'
 import { TestTab } from '@/components/apis/test/TestTab'
 import { ApiPage } from '@/pages/ApiPage'
@@ -42,6 +43,7 @@ export default function App() {
             <Route path="data" element={<DataTab />} />
             <Route path="design" element={<DesignTab />} />
             <Route path="test" element={<TestTab />} />
+            <Route path="login" element={<LoginTab />} />
             <Route path="jivox" element={<JivoxTab />} />
             <Route path="logs" element={<LogsTab />} />
           </Route>

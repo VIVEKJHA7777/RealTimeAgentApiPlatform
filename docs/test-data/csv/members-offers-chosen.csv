@@ -1,0 +1,4 @@
+customer_email,product_code,member_price,offer_text
+Anita@BrandStore.test,SKU-1001,79.99,10% off
+anita@brandstore.test,SKU-1002,84.50,
+rahul@brandstore.test,SKU-1002,89.99,Free shipping

@@ -127,8 +127,10 @@ const old = (await db.query(`SELECT state, outcome, error_message FROM jivox_con
 eq(`a running row ${STALE_AFTER_MS / 60000}+ min old → marked interrupted (with why), the new one runs`, [old.state, old.outcome, /server restarted/.test(old.error_message), taken.state], ['error', 'interrupted', true, 'running']);
 await db.query(`INSERT INTO jivox_contract_actions (id, agent_id, kind, state, mcp_host, version, started_at) VALUES ($1, $2, 'activate', 'running', 'h', 1, now() - interval '60 seconds')`, [id('x'), others[1]]);
 eq('a running row 1 min old → still busy (Jivox may still answer)', await busyOf(startAction({ agentId: others[1], kind: 'submit', mcpHost: 'h', document: { a: 1 } })), '409 JIVOX_BUSY');
-const runningBefore = Number((await db.query(`SELECT count(*) FROM jivox_contract_actions WHERE state = 'running'`)).rows[0].count);
-const marked = await interruptRunningOnBoot();
+// The dev DB is shared with the running backend and other suites: "boot" only over THIS test's agents.
+const mine = (agents: string[]) => ({ agentId: { in: agents } });
+const runningBefore = Number((await db.query(`SELECT count(*) FROM jivox_contract_actions WHERE state = 'running' AND agent_id = ANY($1)`, [r.agents])).rows[0].count);
+const marked = await interruptRunningOnBoot(mine(r.agents));
 eq(`start-up: every running row (${runningBefore}) → interrupted; finishing one afterwards changes nothing`, [marked, runningBefore, await finishAction(taken.id, { outcome: 'verified', version: 1, answer: {} }), (await getAction(others[0], taken.id))?.outcome], [runningBefore, runningBefore, null, 'interrupted']);
 eq('a contract over 256 KB → 413 CONTRACT_TOO_BIG (nothing stored)', await busyOf(startAction({ agentId: others[2], kind: 'submit', mcpHost: 'h', document: { x: 'a'.repeat(270_000) } })), '413 CONTRACT_TOO_BIG');
 const bigDone = await startAction({ agentId: others[2], kind: 'submit', mcpHost: 'h', document: { a: 1 } }).then((x) => finishAction(x.id, { outcome: 'failed', answer: { evidence: 'e'.repeat(300_000) } }));
@@ -149,11 +151,11 @@ console.log('— races');
 const results = await Promise.all(Array.from({ length: 20 }, () => busyOf(startAction({ agentId: a1, kind: 'submit', mcpHost: 'h', document: { a: 1 } }))));
 if (!results.includes('started')) console.log('   race results:', [...new Set(results)]);
 eq('20 clicks at the same moment on ONE agent → exactly 1 started, 19 JIVOX_BUSY', [results.filter((x) => x === 'started').length, results.filter((x) => x === '409 JIVOX_BUSY').length], [1, 19]);
-await interruptRunningOnBoot();
+await interruptRunningOnBoot(mine(r.agents));
 const fresh = await makeAgents(db, 5);
 const across = await Promise.all(fresh.agents.map((g) => busyOf(startAction({ agentId: g, kind: 'submit', mcpHost: 'h', document: { a: 1 } }))));
 eq('5 different agents at the same moment → all 5 start', across, ['started', 'started', 'started', 'started', 'started']);
-await interruptRunningOnBoot();
+await interruptRunningOnBoot(mine(fresh.agents));
 
 // Clean up the committed rows (users → brands → APIs → agents → actions, by cascade).
 for (const u of [r.user, fresh.user]) {

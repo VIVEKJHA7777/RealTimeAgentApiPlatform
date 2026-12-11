@@ -103,6 +103,8 @@ export function buildCallLogRow(req: Request, res: Response, note: CallNote, api
     tokenKind: note.tokenKind,
     tokenName: note.tokenKind === 'this_api' ? (note.tokenName?.slice(0, 100) ?? null) : null,
     tokenId: note.tokenKind === 'this_api' ? (note.tokenId ?? null) : null,
+    userRef: note.tokenKind === 'user' ? (note.userRef ?? null) : null,
+    userCheck: note.tokenKind === 'user' && note.userCheck ? note.userCheck : undefined,
     header: note.header,
     ids: (note.ids ?? []).slice(0, MAX_IDS).map((id) => cut(id, 100)),
     idCount: note.ids?.length ?? null,

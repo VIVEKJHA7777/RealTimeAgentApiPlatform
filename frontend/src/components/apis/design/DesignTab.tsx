@@ -1,4 +1,5 @@
-import { AlertTriangle, CircleCheck, FileSpreadsheet, Loader2 } from 'lucide-react'
+import { hasMemberFiles, memberFilesOf } from '@/lib/member-files'
+import { AlertTriangle, CircleCheck, FileSpreadsheet, Loader2, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useBlocker, useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -16,7 +17,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ApiError, designApi, jivoxApi } from '@/lib/api'
+import { ApiError, designApi, jivoxApi, userLoginApi } from '@/lib/api'
 import type { ColumnInfo, DesignState, DroppedAgentFields } from '@/lib/api-types'
 import { type Draft, draftFromState, sameDesign, toInput } from '@/lib/design'
 import { feedTypeInfo } from '@/lib/feed-types'
@@ -39,6 +40,8 @@ export function DesignTab() {
   const design = useRequest(`design:${brandSlug}/${api.slug}/${api.feedType}/${api.dataSource.id}`, () =>
     designApi.get(brandSlug, api.slug),
   )
+  // 9.4d: the member files of the API's login settings (for each field's Personal value)
+  const userLogin = useRequest(`user-login:${brandSlug}/${api.slug}`, () => userLoginApi.get(brandSlug, api.slug))
   const schema = useRequest(`feed-schema:${api.feedType}`, () => jivoxApi.feedSchema(api.feedType).then((r) => r.feedSchema))
   // Column types change with every new version of the data.
   const dataKey = `${api.dataSource.id}:${dataSource.lastImportAt ?? 'none'}`
@@ -88,11 +91,14 @@ export function DesignTab() {
 
   const input = draft ? toInput(draft) : { idField: { responseKey: '' }, fields: [], request: undefined }
   const idList = ids.split(',').map((id) => id.trim()).filter(Boolean)
-  const preview = useDesignPreview(brandSlug, api.slug, input, idList, `${api.feedType}|${dataKey}`, draft !== null)
+  // 9.5: "Preview as" a signed-in member ('' = not signed in), offered when the API has member files
+  const [previewAs, setPreviewAs] = useState('')
+  const memberFiles = memberFilesOf(userLogin.data)
+  const preview = useDesignPreview(brandSlug, api.slug, input, idList, `${api.feedType}|${dataKey}`, draft !== null, previewAs)
   const checkFor = useValueChecks(
     brandSlug,
     api.slug,
-    (draft?.fields ?? []).filter((f) => f.sourceColumn && dataSource.columns.includes(f.sourceColumn)),
+    (draft?.fields ?? []).filter((f): f is typeof f & { sourceColumn: string } => !!f.sourceColumn && dataSource.columns.includes(f.sourceColumn)), // (members-only fields: no column, 9.4d)
     dataKey,
   )
 
@@ -261,6 +267,19 @@ export function DesignTab() {
 
       <div className="grid grid-cols-1 items-start gap-6 @min-[68rem]/design:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="flex min-w-0 flex-col gap-6">
+          {userLogin.data && userLogin.data.memberSources.length > 0 && !hasMemberFiles(memberFilesOf(userLogin.data)) && (
+            // 9.4d: the brand has member files, this API hasn't chosen any yet → the Login tab (9.7)
+            <div className="flex items-start gap-2 rounded-xl border border-violet-500/20 bg-violet-500/5 px-3 py-2.5 text-xs text-muted-foreground">
+              <UserRound className="mt-px size-4 shrink-0 text-violet-600 dark:text-violet-300" aria-hidden="true" />
+              <div className="min-w-0">
+                <p>
+                  This brand has member files ({userLogin.data.memberSources.map((m) => m.name).join(', ')}). To give signed-in users their own values,
+                  choose them on the <Link to={`/brands/${brandSlug}/apis/${api.slug}/login`} className="font-medium text-primary hover:underline">Login tab</Link>.
+                </p>
+                <p className="mt-1">Then each field here gets a "Personal value".</p>
+              </div>
+            </div>
+          )}
           <ResponseFields
             draft={draft}
             onChange={setDraft}
@@ -271,6 +290,7 @@ export function DesignTab() {
             problems={problems}
             checkFor={checkFor}
             agentUse={agentUse}
+            memberFiles={memberFiles}
           />
           <RequestEditor
             key={editorKey}
@@ -289,6 +309,7 @@ export function DesignTab() {
           onIdsChange={setIds}
           onReload={preview.reload}
           exampleIds={info.get(dataSource.idColumn)?.examples.slice(0, 2) ?? []}
+          member={hasMemberFiles(memberFiles) || previewAs ? { brandSlug, apiSlug: api.slug, value: previewAs, onChange: setPreviewAs } : undefined}
         />
       </div>
 

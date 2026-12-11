@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowDown, ArrowUp, Bot, Info, Lock, MoreHorizontal, Plus, Trash2, Wand2, XCircle } from 'lucide-react'
+import { AlertCircle, ArrowDown, ArrowUp, Bot, Info, Lock, MoreHorizontal, Plus, Trash2, UserRound, Wand2, X, XCircle } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
@@ -13,6 +13,8 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import type { ColumnInfo, ErrorDetail, FeedSchema, FieldType, JivoxField, ValueCheck } from '@/lib/api-types'
 import { type Draft, type DraftField, matchColumn, problemsFor, suggestKey, suggestType, uniqueKey, newUid } from '@/lib/design'
 import { formatNumber } from '@/lib/format'
+import { hasMemberFiles, type MemberFiles, missingMemberColumns, personalSteps } from '@/lib/member-files'
+import { SearchSelect } from '@/components/SearchSelect'
 import { cn } from '@/lib/utils'
 import { ColumnSelect, JivoxFieldButton, JivoxFieldPicker, TierBadge, TypePicker } from './field-controls'
 
@@ -26,6 +28,7 @@ type Props = {
   problems: ErrorDetail[]
   checkFor: (column: string, type: FieldType) => (ValueCheck & { rows: number }) | null
   agentUse?: Map<string, string[]> // 5.6: Jivox field → names of the agents whose contract uses it
+  memberFiles?: MemberFiles // 9.4d: the member files of the API's login settings (Personal value)
 }
 
 // The grid shared by the header row and the field rows (desktop / wide container).
@@ -33,7 +36,7 @@ const ROW_GRID = 'grid grid-cols-[minmax(0,1.75fr)_minmax(0,1.2fr)_minmax(0,1fr)
 
 // "Response fields": the id (fixed, first) + the chosen Jivox fields. Rows on wide screens,
 // cards that open a bottom sheet on phones (container query, so the preview column counts).
-export function ResponseFields({ draft, onChange, schema, columns, info, idColumn, problems, checkFor, agentUse }: Props) {
+export function ResponseFields({ draft, onChange, schema, columns, info, idColumn, problems, checkFor, agentUse, memberFiles = { profile: null, offers: null } }: Props) {
   const [editing, setEditing] = useState<string | null>(null) // uid of the field open in the sheet
   const addRef = useRef<HTMLButtonElement>(null)
   // After a remove, focus goes to the row that took its place (or "Add field"), not to <body>.
@@ -85,7 +88,7 @@ export function ResponseFields({ draft, onChange, schema, columns, info, idColum
     const jivox = byName.get(field.jivoxColumn)
     const hint = jivox?.typeHint ?? 'string'
     const autoKey = field.responseKey === suggestKey(field.sourceColumn || field.jivoxColumn) || field.responseKey === ''
-    const autoType = field.type === suggestType(info.get(field.sourceColumn), hint)
+    const autoType = field.type === suggestType(info.get(field.sourceColumn ?? ''), hint)
     const otherKeys = keys().filter((k) => k !== field.responseKey)
     update(field.uid, {
       sourceColumn: column,
@@ -131,11 +134,12 @@ export function ResponseFields({ draft, onChange, schema, columns, info, idColum
     problems: problemsFor(problems, `fields.${index}`),
     check: field.sourceColumn && columns.includes(field.sourceColumn) ? checkFor(field.sourceColumn, field.type) : null,
     // The best type for this column's values (for "Send as … instead")
-    suggested: suggestType(info.get(field.sourceColumn), byName.get(field.jivoxColumn)?.typeHint ?? 'string'),
+    suggested: suggestType(info.get(field.sourceColumn ?? ''), byName.get(field.jivoxColumn)?.typeHint ?? 'string'),
     onUpdate: (patch) => update(field.uid, patch),
     onColumn: (column) => changeColumn(field, column),
     onJivox: (jivox) => changeJivox(field, jivox),
     agentNames: agentUse?.get(field.jivoxColumn) ?? [],
+    memberFiles,
   })
 
   return (
@@ -237,10 +241,17 @@ export function ResponseFields({ draft, onChange, schema, columns, info, idColum
                 <MoreHorizontal className="ml-auto size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               </span>
               <span className="mt-1 block truncate text-xs text-muted-foreground">
-                ← {field.sourceColumn || 'no column'} · key {field.responseKey || '—'} · {field.type}
+                ← {field.sourceColumn === null ? 'none · members only' : field.sourceColumn || 'no column'} · key {field.responseKey || '—'} · {field.type}
                 {!field.typeInContract && ' (not in contract)'}
                 {field.default && ` · default ${field.default}`}
               </span>
+              {field.member && (
+                // 9.4d: where a signed-in user's value comes from
+                <span className="mt-1 flex min-w-0 items-center gap-1 text-xs text-violet-700 dark:text-violet-300">
+                  <UserRound className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate font-mono">{personalSteps(field).join(' → ')}</span>
+                </span>
+              )}
               <AgentUse names={props.agentNames} compact />
               <FieldNotes problems={props.problems} check={props.check} field={field} suggested={props.suggested} compact />
             </button>
@@ -338,6 +349,7 @@ type FieldEditorProps = {
   onColumn: (column: string) => void
   onJivox: (jivox: JivoxField) => void
   agentNames: string[]
+  memberFiles: MemberFiles
 }
 
 // "Used by axas · Agent 1": a Jivox agent's contract answers this field live (5.6), so removing it
@@ -367,7 +379,7 @@ function FieldRow(
         <JivoxFieldPicker fields={choosable} used={used} columns={columns} onPick={onJivox} label={`Jivox field of field ${n}`}>
           <JivoxFieldButton field={jivox} name={field.jivoxColumn} invalid={has(problems, 'jivoxColumn')} aria-label={`Jivox field of field ${n}: ${field.jivoxColumn}`} />
         </JivoxFieldPicker>
-        <ColumnSelect label={`Column of field ${n}`} value={field.sourceColumn} columns={columns} info={info} onChange={onColumn} invalid={has(problems, 'sourceColumn')} />
+        <PublicColumn field={field} label={`Column of field ${n}`} columns={columns} info={info} onColumn={onColumn} onUpdate={onUpdate} invalid={has(problems, 'sourceColumn')} />
         <Input
           aria-label={`Response key of field ${n}`}
           value={field.responseKey}
@@ -381,8 +393,8 @@ function FieldRow(
           typeInContract={field.typeInContract}
           onMismatch={field.onMismatch}
           onEmpty={field.onEmpty ?? 'empty_string'}
-          info={info.get(field.sourceColumn)}
-          suggested={suggestType(info.get(field.sourceColumn), jivox?.typeHint ?? 'string')}
+          info={info.get(field.sourceColumn ?? '')}
+          suggested={suggestType(info.get(field.sourceColumn ?? ''), jivox?.typeHint ?? 'string')}
           jivoxHint={jivox?.typeHint}
           onChange={onUpdate}
           invalid={has(problems, 'type')}
@@ -434,6 +446,7 @@ function FieldRow(
       </div>
       <AgentUse names={props.agentNames} />
       <FieldNotes problems={problems} check={check} field={field} suggested={props.suggested} onUpdate={onUpdate} />
+      <PersonalValue field={field} files={props.memberFiles} onUpdate={onUpdate} n={n} />
     </div>
   )
 }
@@ -454,7 +467,7 @@ function FieldForm(props: FieldEditorProps) {
         <label htmlFor={id('column')} className="mb-1 block text-xs text-muted-foreground">
           From your column
         </label>
-        <ColumnSelect id={id('column')} label="From your column" value={field.sourceColumn} columns={columns} info={info} onChange={onColumn} invalid={has(problems, 'sourceColumn')} />
+        <PublicColumn field={field} id={id('column')} label="From your column" columns={columns} info={info} onColumn={onColumn} onUpdate={onUpdate} invalid={has(problems, 'sourceColumn')} />
       </div>
       <div>
         <label htmlFor={id('key')} className="mb-1 block text-xs text-muted-foreground">
@@ -470,8 +483,8 @@ function FieldForm(props: FieldEditorProps) {
           typeInContract={field.typeInContract}
           onMismatch={field.onMismatch}
           onEmpty={field.onEmpty ?? 'empty_string'}
-          info={info.get(field.sourceColumn)}
-          suggested={suggestType(info.get(field.sourceColumn), jivox?.typeHint ?? 'string')}
+          info={info.get(field.sourceColumn ?? '')}
+          suggested={suggestType(info.get(field.sourceColumn ?? ''), jivox?.typeHint ?? 'string')}
           jivoxHint={jivox?.typeHint}
           onChange={onUpdate}
         />
@@ -483,6 +496,7 @@ function FieldForm(props: FieldEditorProps) {
         <Input id={id('default')} value={field.default} placeholder={(field.onEmpty ?? 'empty_string') === 'omit' ? 'none: the key is left out' : 'none: "" is sent'} aria-invalid={has(problems, 'default') || undefined} onChange={(e) => onUpdate({ default: e.target.value })} />
       </div>
       <FieldNotes problems={problems} check={check} field={field} suggested={props.suggested} onUpdate={onUpdate} />
+      <PersonalValue field={field} files={props.memberFiles} onUpdate={onUpdate} n={props.index + 1} stacked />
     </div>
   )
 }
@@ -539,6 +553,100 @@ function FieldNotes({
           {formatNumber(check.empty)} {check.empty === 1 ? 'row is' : 'rows are'} empty: {fallback}.
         </p>
       )}
+    </div>
+  )
+}
+
+// ── 9.4d: the public column cell, and the field's Personal value ──
+// A members-only field (sourceColumn null, D9-15) shows "none · members only" instead of the column picker.
+function PublicColumn({ field, columns, info, onColumn, onUpdate, invalid, label, id }: {
+  field: DraftField; columns: string[]; info: Map<string, ColumnInfo>; onColumn: (c: string) => void
+  onUpdate: (p: Partial<DraftField>) => void; invalid: boolean; label: string; id?: string
+}) {
+  if (field.sourceColumn === null) {
+    return (
+      <div id={id} className="flex h-9 min-w-0 items-center justify-between gap-1 rounded-md border border-dashed px-2 text-xs text-muted-foreground" title="No public value: only signed-in members with a row get a value">
+        <span className="truncate">none · members only</span>
+        <button type="button" aria-label={`${label}: choose a public column again`} onClick={() => onUpdate({ sourceColumn: '' })} className="shrink-0 rounded p-0.5 hover:bg-muted hover:text-foreground">
+          <X className="size-3.5" />
+        </button>
+      </div>
+    )
+  }
+  return <ColumnSelect id={id} label={label} value={field.sourceColumn} columns={columns} info={info} onChange={onColumn} invalid={invalid} />
+}
+
+const NONE = '(none)'
+// "Personal value": where a SIGNED-IN user's value comes from (offers → profile → products → default).
+// Only shown when the API's login settings have member files, or the field already has one.
+function PersonalValue({ field, files, onUpdate, n, stacked }: { field: DraftField; files: MemberFiles; onUpdate: (p: Partial<DraftField>) => void; n: number; stacked?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const set = !!field.member
+  if (!set && !hasMemberFiles(files)) return null
+  const missing = missingMemberColumns(field, files)
+  const setMember = (kind: 'offers' | 'profile', column: string) => {
+    const next = { ...field.member, [kind]: column === NONE ? undefined : column }
+    const empty = !next.offers && !next.profile
+    // no personal value left → a members-only field needs its public column back
+    onUpdate({ member: empty ? undefined : next, ...(empty && field.sourceColumn === null && { sourceColumn: '' }) })
+  }
+  const pickers = (
+    <div className={cn('grid gap-2', stacked ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2')}>
+      {(['offers', 'profile'] as const).map((kind) => {
+        const file = files[kind]
+        const value = field.member?.[kind]
+        return (
+          <div key={kind} className="min-w-0">
+            <p className="mb-1 text-xs text-muted-foreground">
+              {kind === 'offers' ? 'From member offers (this person + product)' : 'From the member profile (this person)'}
+              {file ? <span className="font-mono"> · {file.name}</span> : ' · no file chosen'}
+            </p>
+            <SearchSelect
+              label={`Personal value of field ${n} from ${kind}`}
+              options={[{ value: NONE }, ...(file?.columns ?? []).map((c) => ({ value: c })), ...(value && !file?.columns.includes(value) ? [{ value, hint: 'not in the file' }] : [])]}
+              value={value ?? NONE}
+              onChange={(c) => setMember(kind, c)}
+              className="font-mono text-xs"
+            />
+          </div>
+        )
+      })}
+      <label className={cn('flex items-center gap-2 text-xs', !set && 'opacity-50')}>
+        <input
+          type="checkbox"
+          className="size-3.5 accent-primary"
+          disabled={!set}
+          checked={field.sourceColumn === null}
+          onChange={(e) => onUpdate({ sourceColumn: e.target.checked ? null : '' })}
+        />
+        No public value (members only): everyone else gets the default
+      </label>
+    </div>
+  )
+  return (
+    <div className={cn('mt-1.5 rounded-lg border border-violet-500/20 bg-violet-500/5 text-xs', stacked ? 'p-3' : 'mx-1 px-2.5 py-1.5')}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="flex items-center gap-1 font-medium text-violet-700 dark:text-violet-300">
+          <UserRound className="size-3.5" aria-hidden="true" />
+          Personal value
+        </span>
+        {set ? (
+          <span className="min-w-0 truncate text-muted-foreground" title="For a signed-in user: the first that has a row wins (even if its cell is empty)">
+            Signed-in users: <span className="font-mono">{personalSteps(field).join(' → ')}</span>
+          </span>
+        ) : (
+          <span className="text-muted-foreground">none: everyone gets the product value</span>
+        )}
+        {!stacked && (
+          <Button type="button" variant="ghost" size="sm" className="ml-auto h-6 px-2 text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? 'Done' : set ? 'Change' : <><Plus className="size-3" />Add</>}
+          </Button>
+        )}
+      </div>
+      {missing.map((m) => (
+        <p key={m} className="mt-1 flex items-start gap-1 text-destructive"><XCircle className="mt-px size-3.5 shrink-0" aria-hidden="true" />Personal value: {m}</p>
+      ))}
+      {(open || stacked) && <div className="mt-2">{pickers}</div>}
     </div>
   )
 }

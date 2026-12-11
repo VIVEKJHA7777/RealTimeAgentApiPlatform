@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils'
 //   /brands/:slug/apis/:apiSlug/data   Data
 //   /brands/:slug/apis/:apiSlug/design Design (task 3.7)
 //   /brands/:slug/apis/:apiSlug/test   Test (Phase 4: tokens 4.6; calling + publish 4.7)
+//   /brands/:slug/apis/:apiSlug/login  Login (Phase 9, 9.7: user login + member files; before Jivox: it decides the contract's credential)
 //   /brands/:slug/apis/:apiSlug/jivox  Jivox (Phase 5: Real Time Agents + their contracts, 5.5)
 //   /brands/:slug/apis/:apiSlug/logs   Logs (Phase 7: every call to the live URL, 7.5)
 const TABS = [
@@ -31,6 +32,7 @@ const TABS = [
   { label: 'Data', to: 'data', ready: true },
   { label: 'Design', to: 'design', ready: true },
   { label: 'Test', to: 'test', ready: true },
+  { label: 'Login', to: 'login', ready: true },
   { label: 'Jivox', to: 'jivox', ready: true },
   { label: 'Logs', to: 'logs', ready: true },
 ]

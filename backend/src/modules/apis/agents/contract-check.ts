@@ -5,12 +5,17 @@
 //                 Jivox's types · POST {column} inputs
 //   Contract      follows contract/1 · base URL Jivox can reach · sample ids answered
 //   Token         the agent's token is usable · a token is registered in Studio
+//                 credential "user" (9.6, login ON): login settings + the provider's signing keys reachable ·
+//                 Studio's Test login (a reminder: its token is what Jivox verifies with). The service token
+//                 then only lets this checklist make the live call (/v1 takes both, D9-10)
 //   Live call     the contract's own sample_request sent to our live URL with the agent's token, the
 //                 way Jivox's verification sends it: 2xx · no-store · success · every id once at the
 //                 id path · every contract field of its type (or its default) · < 3 s · refused
 //                 without a token. Sent with the self-check header: not counted, not in Recent calls.
 import type { Api } from '../../../generated/prisma/client.js';
+import { env } from '../../../config/env.js';
 import { decryptToken, tokenState } from '../../../lib/api-token.js';
+import { fetchIdpJson } from '../../../lib/oidc-discovery.js';
 import { prisma } from '../../../lib/prisma.js';
 import { getFeedSchema } from '../../jivox/feed-schemas.js';
 import type { FIELD_TYPES } from '../design/design.schemas.js';
@@ -45,6 +50,17 @@ export async function checkAgentContract(api: Api, brandSlug: string, agentId: s
     : info.feedType === ctx.feedType && info.idColumn === getFeedSchema(ctx.feedType).idColumn
       ? { id: 'feed_type', group: 'agent', label: 'Same feed type as the agent', status: 'pass', detail: `${info.feedType}, id ${info.idColumn}` }
       : { id: 'feed_type', group: 'agent', label: 'Same feed type as the agent', status: 'fail', detail: `Jivox says this agent serves the ${info.feedType} feed (id ${info.idColumn}); this API serves ${ctx.feedType}. Use an API of that feed type for it.`, fix: { place: 'agent', text: 'Move the agent to an API of the right feed type' } });
+
+  // 9.6: our credential follows the API's login switch; Studio's agent has its own
+  const credential = document.credential;
+  const credentialWhy = credential === 'user' ? 'user login is ON for this API' : 'user login is OFF for this API';
+  // shown only when it says something new: a "user" contract, or Jivox's agent differs (a plain service
+  // contract for a service agent looks exactly as before 9.6)
+  if (credential === 'user' || (info?.credential && info.credential !== credential)) add(!info || !info.credential
+    ? { id: 'credential', group: 'agent', label: 'Same credential as the agent', status: 'skip', detail: `The contract says "${credential}" (${credentialWhy}). Jivox's side is known once the agent is read from Jivox.` }
+    : info.credential === credential
+      ? { id: 'credential', group: 'agent', label: 'Same credential as the agent', status: 'pass', detail: `"${credential}" (${credentialWhy})` }
+      : { id: 'credential', group: 'agent', label: 'Same credential as the agent', status: 'fail', detail: `Jivox says this agent uses "${info.credential}"; the contract says "${credential}" because ${credentialWhy}.`, fix: credential === 'user' ? { place: 'studio', text: 'Turn on user login for this agent in Studio, or switch login OFF for this API' } : { place: 'settings', text: 'Switch user login ON for this API (node docs/tools/set-user-login.mjs), or change the agent in Studio' } });
 
   const missing = note('FIELD_NOT_IN_DESIGN').map((n) => n.field!);
   add(agentFields.length === 0
@@ -88,12 +104,13 @@ export async function checkAgentContract(api: Api, brandSlug: string, agentId: s
   // Jivox's own rule for `at` (its BAD_DOCUMENT on qa3): $.data[*].<letters, numbers, _>.
   const badKeys = fields.filter((f) => !/^\$\.data\[\*\]\.[A-Za-z0-9_]+$/.test(f.at)).map((f) => `${f.column_name} → "${f.at.replace('$.data[*].', '')}"`);
   if (badKeys.length > 0) shape.push(`Jivox reads a key only with letters, numbers and _: rename ${badKeys.join(', ')} on the Design tab`);
-  if ((String(document.service_value_format).match(/\{token\}/g) ?? []).length !== 1) shape.push('{token} must appear exactly once');
+  const [tokenHeader, tokenFormat] = 'user_header' in document ? [document.user_header, document.user_value_format] : [document.service_header, document.service_value_format];
+  if ((String(tokenFormat).match(/\{token\}/g) ?? []).length !== 1) shape.push('{token} must appear exactly once');
   const max = document.call_rules.max_ids_per_call;
   if (!(Number.isInteger(max) && max >= 1 && max <= 100)) shape.push('max_ids_per_call must be 1–100');
   if (/[{}]/.test(document.base_url + document.request.path)) shape.push('no placeholders in base_url or path');
   add(shape.length === 0
-    ? { id: 'format', group: 'contract', label: 'Follows contract/1', status: 'pass', detail: `${fields.length} fields, max ${max} ids per call, ${document.service_header}: ${document.service_value_format}` }
+    ? { id: 'format', group: 'contract', label: 'Follows contract/1', status: 'pass', detail: `${fields.length} fields, max ${max} ids per call, credential ${credential}, ${tokenHeader}: ${tokenFormat}` }
     : { id: 'format', group: 'contract', label: 'Follows contract/1', status: 'fail', detail: shape.join('; '), fix: { place: 'design', text: 'Fix the design' } });
 
   add(baseUrlCheck(document.base_url));
@@ -104,17 +121,25 @@ export async function checkAgentContract(api: Api, brandSlug: string, agentId: s
     : { id: 'sample_ids', group: 'contract', label: 'Sample ids get an answer', status: 'fail', detail: sampleProblems.join(' '), fix: { place: note('SAMPLE_FAILED').length ? 'design' : 'agent', text: note('SAMPLE_FAILED').length ? 'Fix the design' : "Pick sample ids from your data on the agent" } });
 
   // ── Token ──
+  const user = credential === 'user';
+  if (user) await addUserLoginChecks(ctx.userLogin, add);
   const t = agent.token;
   const tokenValue = t?.tokenEncrypted ? decryptToken(t.tokenEncrypted, t.tokenHash) : null;
   const state = t ? tokenState(t) : null;
-  add(!t
+  // credential "user": Jivox never sends the service token, so a missing / unusable one only stops our live call
+  if (user && (!t || state !== 'active' || !tokenValue)) {
+    add({ id: 'token', group: 'token', label: 'A service token for the live call below', status: 'skip', detail: `Jivox doesn't need it (it sends the signed-in person's token). ${!t ? 'Link one' : `"${t.name}" is ${state === 'active' ? 'unreadable here' : state}: renew it`} if you want this checklist to call /v1 the way Jivox does.` });
+  } else add(!t
     ? { id: 'token', group: 'token', label: "The agent's token works", status: 'fail', detail: 'No token linked. Link the token you pasted in Studio ("Agent access token") for this agent.', fix: { place: 'agent', text: 'Link a token' } }
     : state !== 'active'
       ? { id: 'token', group: 'token', label: "The agent's token works", status: 'fail', detail: `"${t.name}" is ${state}. ${state === 'expired' ? 'Extend it, or renew it and paste the new one in Studio.' : 'Make a new token, paste it in Studio and link it here.'}`, fix: { place: 'tokens', text: state === 'expired' ? 'Extend or renew the token' : 'Make a new token' } }
       : !tokenValue
         ? { id: 'token', group: 'token', label: "The agent's token works", status: 'warn', detail: `"${t.name}" works but can't be read here (saved with another encryption key), so the live call below can't run. Renew it and paste the new one in Studio.`, fix: { place: 'tokens', text: 'Renew the token' } }
-        : { id: 'token', group: 'token', label: "The agent's token works", status: 'pass', detail: `"${t.name}" (${t.hint}…). It must be the token pasted in Studio for this agent.` });
-  add(!info || info.serviceTokenRegistered === null
+        : user
+          ? { id: 'token', group: 'token', label: 'A service token for the live call below', status: 'pass', detail: `"${t.name}" (${t.hint}…): used only by this checklist. Jivox sends the signed-in person's token.` }
+          : { id: 'token', group: 'token', label: "The agent's token works", status: 'pass', detail: `"${t.name}" (${t.hint}…). It must be the token pasted in Studio for this agent.` });
+  if (user) add({ id: 'token_in_studio', group: 'token', label: 'A token is registered in Studio', status: 'skip', detail: 'Not used with credential "user": Jivox sends the signed-in person\'s token.' });
+  else add(!info || info.serviceTokenRegistered === null
     ? { id: 'token_in_studio', group: 'token', label: 'A token is registered in Studio', status: 'skip', detail: 'Known once the agent is read from Jivox' }
     : info.serviceTokenRegistered
       ? { id: 'token_in_studio', group: 'token', label: 'A token is registered in Studio', status: 'pass', detail: 'Jivox has a token for this agent (it should be the one linked above)' }
@@ -127,7 +152,7 @@ export async function checkAgentContract(api: Api, brandSlug: string, agentId: s
     : { id: 'published', group: 'live', label: 'The API is published', status: 'fail', detail: 'Publish it: until then /v1 answers 404 and Jivox can\'t verify.', fix: { place: 'publish', text: 'Publish' } });
   let response: Awaited<ReturnType<typeof callLive>> | null = null;
   if (!published || !tokenValue || state !== 'active') {
-    add({ id: 'live', group: 'live', label: "Jivox's verification call", status: 'skip', detail: `Not run: ${!published ? 'the API is a draft' : 'no usable token for this agent'}.` });
+    add({ id: 'live', group: 'live', label: "Jivox's verification call", status: 'skip', detail: `Not run: ${!published ? 'the API is a draft' : user ? 'no usable service token to call with (Jivox will use its Test login token)' : 'no usable token for this agent'}.` });
   } else {
     try {
       response = await callLive(p.sample, ctx.authHeader, tokenValue);
@@ -211,3 +236,21 @@ export function baseUrlCheck(baseUrl: string): ContractCheck {
   };
 }
 
+
+// 9.6: what a "user" contract needs from us. Jivox verifies with the token of Studio's Test login, which we can't
+// see: we check that /v1 can check such a token (settings + the provider's signing keys), and remind about expiry.
+async function addUserLoginChecks(
+  login: { enabled: boolean; discoveryUrl: string | null; jwksUrl: string | null; issuer: string | null } | null,
+  add: (c: ContractCheck) => void,
+) {
+  if (!login?.jwksUrl || !login.issuer) {
+    add({ id: 'login_keys', group: 'token', label: "/v1 can check the person's token", status: 'fail', detail: 'User login is ON but has no issuer / signing-keys address.', fix: { place: 'settings', text: 'Set the login again: node docs/tools/set-user-login.mjs' } });
+  } else {
+    const r = await fetchIdpJson(login.jwksUrl, { production: env.NODE_ENV === 'production', retries: 1 });
+    const keys = Array.isArray(r.json?.keys) ? (r.json.keys as { kty?: unknown; use?: unknown }[]).filter((k) => k?.kty === 'RSA' && k.use !== 'enc').length : 0;
+    add(keys > 0
+      ? { id: 'login_keys', group: 'token', label: "/v1 can check the person's token", status: 'pass', detail: `Signing keys of ${login.issuer}: ${keys} RSA key${keys === 1 ? '' : 's'}` }
+      : { id: 'login_keys', group: 'token', label: "/v1 can check the person's token", status: 'fail', detail: `${login.jwksUrl}: ${r.json ? 'no RSA signing keys' : r.message}. Jivox's verification would get 503.`, fix: { place: 'settings', text: 'Check that the identity provider (Keycloak) is up, then run the checklist again' } });
+  }
+  add({ id: 'test_login', group: 'token', label: 'Studio Test login', status: 'skip', detail: 'Jivox verifies with the token of your Test login (Studio → your app\'s login settings → Test login). It can\'t be seen from here, and it expires (5 min on the Render Keycloak): do Test login again just before Submit.' });
+}

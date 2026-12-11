@@ -5,6 +5,7 @@ import { validate } from '../../../lib/validate.js';
 import { checkValuesSchema, previewSchema, saveDesignSchema } from './design.schemas.js';
 import * as designService from './design.service.js';
 import { previewDesign } from './preview.js';
+import { listMembers } from './members-list.js';
 import * as valueChecks from './value-checks.js';
 
 // GET /api/organizations/:slug/apis/:apiSlug/design
@@ -68,4 +69,12 @@ export async function preview(req: Request, res: Response) {
   }
   res.set('Cache-Control', 'no-store');
   res.json(await previewDesign(req.api!, req.organization!.slug, parsed.data));
+}
+
+// GET …/apis/:apiSlug/design/members?search=an → 200 { members: ["anita@brandstore.test", …] } (≤ 20, sorted):
+// the people in the member files of the API's login settings, for "Preview as" (9.5). Nothing else is shown.
+export async function members(req: Request, res: Response) {
+  const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase().slice(0, 320) : '';
+  res.set('Cache-Control', 'no-store');
+  res.json(await listMembers(req.api!, search));
 }

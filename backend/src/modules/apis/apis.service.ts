@@ -113,8 +113,12 @@ export async function getApi(api: Api, brandSlug: string) {
 // Changes apply IMMEDIATELY (decided 2026-10-11). On a published API, a new URL or new data
 // means Jivox's active contract no longer matches → the answer carries warnings.
 export async function updateApi(api: Api, brandSlug: string, input: UpdateApiInput) {
-  const changesData = input.dataSourceId !== undefined && input.dataSourceId !== api.dataSourceId;
-  if (changesData) await checkDataSource(api.organizationId, input.dataSourceId!);
+  // Any data source in the request is checked INSIDE the lock below: `api` was read before this request's
+  // transaction, so its dataSourceId may already be stale (a parallel PATCH switched it). Comparing with it
+  // here once skipped the guard and let an API end on data without a column its design sends (found 9.2b:
+  // the 3.6 race check failed 2 in 18 runs under load).
+  const changesData = input.dataSourceId !== undefined;
+  if (changesData && input.dataSourceId !== api.dataSourceId) await checkDataSource(api.organizationId, input.dataSourceId!);
   const changesFeedType = input.feedType !== undefined && input.feedType !== api.feedType;
 
   let updated: ApiWithDataSource;

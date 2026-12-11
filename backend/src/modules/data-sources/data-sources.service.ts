@@ -165,6 +165,8 @@ export function toPublicDataSource(dataSource: DataSource) {
     hasData: dataSource.activeGeneration !== null, // false until the first import succeeds
     lastImportAt: dataSource.lastImportAt,
     createdAt: dataSource.createdAt,
+    // 9.4a: only member files say what they are (product files answer exactly as before)
+    ...(dataSource.role !== 'public' && { role: dataSource.role, productColumn: dataSource.productColumn }),
   };
 }
 
@@ -199,6 +201,7 @@ async function checkSourceHeader(
   connector: SourceConnector,
   file: Express.Multer.File | undefined,
   idColumn: string,
+  productColumn: string | null = null, // 9.4a: a member offers file's product column
 ) {
   const uploaded = checkUploadedFile(connector, file);
   const opened = await openSource(connector, {
@@ -216,7 +219,22 @@ async function checkSourceHeader(
         ],
       });
     }
-    return { uploaded, columns, idColumnName: columns[idIndex] };
+    let productColumnName: string | null = null;
+    if (productColumn !== null) {
+      const productIndex = findIdColumn(columns, productColumn);
+      if (productIndex < 0) {
+        throw new AppError(400, 'ID_COLUMN_NOT_FOUND', `Column "${productColumn}" isn't in this file`, {
+          details: [{ field: 'productColumn', message: `Pick one of: ${columns.slice(0, 20).join(', ')}` }],
+        });
+      }
+      if (productIndex === idIndex) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'The person and the product must be two different columns', {
+          details: [{ field: 'productColumn', message: 'Choose another column than the person column' }],
+        });
+      }
+      productColumnName = columns[productIndex];
+    }
+    return { uploaded, columns, idColumnName: columns[idIndex], productColumnName };
   } finally {
     opened.close();
   }
@@ -230,10 +248,11 @@ export async function createDataSource(
   file: Express.Multer.File | undefined,
 ) {
   const connector = getConnector(input.kind);
-  const { uploaded, columns, idColumnName } = await checkSourceHeader(
+  const { uploaded, columns, idColumnName, productColumnName } = await checkSourceHeader(
     connector,
     file,
     input.idColumn,
+    input.role === 'member_offers' ? input.productColumn! : null,
   );
 
   try {
@@ -245,6 +264,8 @@ export async function createDataSource(
           kind: connector.kind,
           idColumn: idColumnName,
           columns,
+          role: input.role, // 9.4a: public (as before) unless a member file
+          productColumn: productColumnName,
         },
       });
       const dataImport = await tx.dataImport.create({
@@ -284,7 +305,7 @@ export async function startImport(
   file: Express.Multer.File | undefined,
 ) {
   const connector = getConnector(dataSource.kind);
-  const { uploaded, columns } = await checkSourceHeader(connector, file, dataSource.idColumn);
+  const { uploaded, columns } = await checkSourceHeader(connector, file, dataSource.idColumn, dataSource.productColumn);
 
   // Data guard (3.6): a replace must keep every column the APIs on this data send. (A merge
   // keeps all old columns, so it can't remove one.) Checked again at the switch.
@@ -501,9 +522,11 @@ function inUseError(apis: { name: string; slug: string }[], cause?: unknown) {
   );
 }
 
+// The APIs this data serves, or (Phase 9) whose user login uses it as a member file. Without login
+// settings (every API before 9.2) this is exactly "where dataSourceId", as before.
 async function apisUsing(dataSourceId: string) {
   return prisma.api.findMany({
-    where: { dataSourceId },
+    where: { OR: [{ dataSourceId }, { userLogin: { memberProfileSourceId: dataSourceId } }, { userLogin: { memberOffersSourceId: dataSourceId } }] },
     select: { name: true, slug: true },
     orderBy: { name: 'asc' },
   });

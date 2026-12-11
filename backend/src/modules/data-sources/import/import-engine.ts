@@ -21,6 +21,8 @@ import {
   normalizeCell,
   rowWidthProblem,
   type Problem,
+  rowKeyer,
+  showKey,
 } from '../source-rules.js';
 import { apisMissingColumns, describeMissing } from '../../apis/design/column-guard.js';
 import { CopyWriter } from './copy-writer.js';
@@ -127,13 +129,19 @@ async function importRows(job: Job) {
   const duplicateIds = new Map<string, number>(); // id → row of the 2nd occurrence
   try {
     columns = checkHeader(opened.header, env.IMPORT_MAX_COLUMNS);
-    const idIndex = findIdColumn(columns, dataSource.idColumn);
-    if (idIndex < 0) {
+    // 9.4a: the key by the data's kind (products: the id column as before; member files: person / person + product)
+    const keyer = rowKeyer(columns, dataSource, findIdColumn);
+    if (keyer.idIndex < 0) {
       throw new ImportFailure('ID_COLUMN_NOT_FOUND', [
         { row: 1, message: `Column "${dataSource.idColumn}" isn't in this file` },
       ]);
     }
-    fileRows = await streamRows(job, opened, columns, idIndex, duplicateIds);
+    if (dataSource.role === 'member_offers' && keyer.productIndex < 0) {
+      throw new ImportFailure('ID_COLUMN_NOT_FOUND', [
+        { row: 1, message: `Column "${dataSource.productColumn}" isn't in this file` },
+      ]);
+    }
+    fileRows = await streamRows(job, opened, columns, keyer, duplicateIds);
   } finally {
     opened.close();
   }
@@ -237,10 +245,10 @@ async function streamRows(
   job: Job,
   opened: OpenedSource,
   columns: string[],
-  idIndex: number,
+  keyer: ReturnType<typeof rowKeyer>,
   duplicateIds: Map<string, number>,
 ): Promise<number> {
-  const idColumn = columns[idIndex];
+  const { idIndex } = keyer;
   const problems: Problem[] = [];
   const addProblem = (problem: Problem) => problems.push(problem);
   const seenIds = new Set<string>(); // ~50 MB for 500 000 ids: fine
@@ -253,15 +261,16 @@ async function streamRows(
       if (isEmptyRow(values)) continue;
 
       const widthProblem = rowWidthProblem(row.rowNumber, row.values.length, columns.length);
-      const id = values[idIndex] ?? null;
+      const k = keyer.keyOf(values);
+      const id = 'key' in k ? k.key : null;
       if (widthProblem) addProblem(widthProblem);
       else if (id === null)
-        addProblem({ row: row.rowNumber, message: `Row ${row.rowNumber} has no "${idColumn}"` });
+        addProblem({ row: row.rowNumber, message: `Row ${row.rowNumber} has no "${'missing' in k ? k.missing : ''}"` });
       else if (seenIds.has(id)) {
         duplicateIds.set(id, row.rowNumber);
         addProblem({
           row: row.rowNumber,
-          message: `"${id}" appears more than once (row ${row.rowNumber})`,
+          message: `"${showKey(id)}" appears more than once (row ${row.rowNumber})`,
         });
       } else {
         seenIds.add(id);
@@ -331,12 +340,10 @@ async function addFirstOccurrences(
     config: (job.dataSource.config ?? {}) as Record<string, unknown>,
   });
   try {
-    const idIndex = findIdColumn(
-      opened.header.map((h) => h.trim()),
-      job.dataSource.idColumn,
-    );
+    const keyer = rowKeyer(opened.header.map((h) => h.trim()), job.dataSource, findIdColumn);
     for await (const row of opened.rows) {
-      const id = normalizeCell(row.values[idIndex]);
+      const k = keyer.keyOf(row.values.map(normalizeCell));
+      const id = 'key' in k ? k.key : null;
       if (id !== null && duplicateIds.has(id) && !firstRow.has(id)) {
         firstRow.set(id, row.rowNumber);
         if (firstRow.size === duplicateIds.size) break;
@@ -350,7 +357,7 @@ async function addFirstOccurrences(
   for (const problem of problems) {
     for (const [id, secondRow] of duplicateIds) {
       if (problem.row === secondRow && firstRow.has(id)) {
-        problem.message = `"${id}" appears more than once (rows ${firstRow.get(id)} and ${secondRow})`;
+        problem.message = `"${showKey(id)}" appears more than once (rows ${firstRow.get(id)} and ${secondRow})`;
       }
     }
   }

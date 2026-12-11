@@ -34,6 +34,8 @@ export function tokenLabel(call: RecentCall): { text: string; problem: boolean }
       return { text: 'unknown token', problem: true }
     case 'not_checked':
       return { text: 'token not checked', problem: false }
+    case 'user':
+      return { text: call.userRef ? `signed-in user · ${call.userRef}` : 'signed-in user (token refused)', problem: !call.userRef }
     default:
       return { text: 'no token', problem: true }
   }

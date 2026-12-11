@@ -57,6 +57,8 @@ function summary(row: ApiCallLog) {
     tokenKind: row.tokenKind,
     tokenId: row.tokenId,
     tokenName: row.tokenName,
+    // 9.3: a signed-in user's call names the user (D9-11) + the check's result; other entries keep their shape
+    ...(row.tokenKind === 'user' && { userRef: row.userRef, userCheck: row.userCheck }),
     header: row.header,
     idCount: row.idCount,
     ids: row.ids.slice(0, IDS_IN_LIST),
@@ -147,8 +149,10 @@ function curlOf(api: Api, row: ApiCallLog, requestHeaders: Record<string, string
   const notes: string[] = [];
   const style = (row.header as 'x_api_key' | 'bearer' | null) ?? api.authHeader;
   if (row.tokenKind === 'none') notes.push('The original call sent no token; the command adds one.');
+  else if (row.tokenKind === 'user') notes.push("The original call used a signed-in user's token (never stored); the command uses this API's token instead.");
   else if (row.tokenKind !== 'this_api') notes.push("The original call's token was not a working token of this API; the command uses yours.");
-  if (row.header && row.header !== api.authHeader) notes.push(`The original call sent the token in a header this API doesn't expect (it expects ${api.authHeader === 'bearer' ? 'Authorization: Bearer' : 'X-Api-Key'}): kept as sent.`);
+  // (a signed-in user's token always comes as Authorization: Bearer, whatever the API's own token header is)
+  if (row.header && row.header !== api.authHeader && row.tokenKind !== 'user') notes.push(`The original call sent the token in a header this API doesn't expect (it expects ${api.authHeader === 'bearer' ? 'Authorization: Bearer' : 'X-Api-Key'}): kept as sent.`);
   if (row.path!.includes('rtk_[Redacted]') || row.body?.includes('rtk_[Redacted]')) notes.push('Token-shaped text in the call was replaced by rtk_[Redacted].');
   if (row.body !== null && row.bodyBytes > Buffer.byteLength(row.body)) notes.push(`The body was ${row.bodyBytes} bytes; the log keeps the first 4 KB, so this command sends only that part.`);
   if (row.path!.length >= 2048) notes.push('The address was cut at 2 KB in the log.');

@@ -9,13 +9,14 @@
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
 import type { StoredDesign } from './design.schemas.js';
+import { apisMissingMemberColumns } from './member-sources.js';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
 // The columns a design reads (in design order, each once). The id is not listed: its column is
 // the data's id column, which every version of the data must have anyway.
 export function columnsOfDesign(design: StoredDesign | null): string[] {
-  return [...new Set((design?.fields ?? []).map((f) => f.sourceColumn))];
+  return [...new Set((design?.fields ?? []).flatMap((f) => (f.sourceColumn === null ? [] : [f.sourceColumn])))]; // null: no public column (9.4b)
 }
 
 export function missingColumns(design: StoredDesign | null, columns: string[]): string[] {
@@ -25,7 +26,8 @@ export function missingColumns(design: StoredDesign | null, columns: string[]): 
 
 export type ApiMissingColumns = { name: string; slug: string; missing: string[] };
 
-// Every API on this data source whose design needs a column `columns` doesn't have.
+// Every API on this data source whose design needs a column `columns` doesn't have (and, 9.2c, every API
+// using it as a member file whose design reads a member column it doesn't have).
 // Inside a transaction, pass `tx`: it then sees designs committed before this statement.
 export async function apisMissingColumns(
   db: Db,
@@ -37,13 +39,22 @@ export async function apisMissingColumns(
     select: { name: true, slug: true, design: true },
     orderBy: { name: 'asc' },
   });
-  return apis
+  const asData = apis
     .map((api) => ({
       name: api.name,
       slug: api.slug,
       missing: missingColumns(api.design as StoredDesign | null, columns),
     }))
     .filter((api) => api.missing.length > 0);
+  // 9.2c: the same file may be an API's MEMBER file (login settings): its design's member columns too.
+  // (No login settings anywhere → nothing found → exactly the list above, as before.)
+  const asMember = await apisMissingMemberColumns(db, dataSourceId, columns);
+  for (const m of asMember) {
+    const same = asData.find((a) => a.slug === m.slug && a.name === m.name);
+    if (same) same.missing = [...new Set([...same.missing, ...m.missing])];
+    else asData.push(m);
+  }
+  return asData;
 }
 
 // "API "Live prices" (live-prices) sends price, name"

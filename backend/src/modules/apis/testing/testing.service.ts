@@ -46,6 +46,7 @@ export async function loadContext(api: Api, brandSlug: string) {
       design: true,
       designVersion: true,
       dataSource: { select: { id: true, idColumn: true, activeGeneration: true } },
+      userLogin: { select: { enabled: true, discoveryUrl: true, jwksUrl: true, issuer: true } }, // 9.6: the contract's credential
     },
   });
   if (!fresh) throw new AppError(404, 'API_NOT_FOUND', 'API not found');
@@ -90,7 +91,7 @@ export async function sampleFor(ctx: Context, ids: string[]) {
     const field = design.fields.find((f) => f.jivoxColumn === jivoxColumn);
     const row = rows.get(id);
     if (!field || !row) return '';
-    return (field.sourceColumn === ctx.ds.idColumn ? row.externalId : row.data[field.sourceColumn]) ?? '';
+    return (field.sourceColumn === null ? null : field.sourceColumn === ctx.ds.idColumn ? row.externalId : row.data[field.sourceColumn]) ?? '';
   };
   const sample = buildSampleRequest(ctx.request, ctx.summary, ids, columnValue);
   const header = tokenHeader(ctx.authHeader);

@@ -16,6 +16,8 @@ import {
 import { checkDesign, suggestResponseKey } from './design-rules.js';
 import type { PreviewInput, StoredDesign } from './design.schemas.js';
 import { checkRequest, defaultRequest } from './request-rules.js';
+import { isPrivateColumn, mergeMembers } from '../../v1/member-merge.js';
+import { personKey } from '../../data-sources/source-rules.js';
 
 export const PREVIEW_DEFAULT_IDS = 2; // like contract/1 Sample A
 
@@ -88,7 +90,28 @@ export function previewDesign(api: Api, brandSlug: string, input: PreviewInput) 
         found.map((r) => [r.external_id, { externalId: r.external_id, data: r.data }]),
       );
 
-      const { response, notes } = buildResponse(ids, rowsById, design, ds.idColumn);
+      // 9.5: as a signed-in member: the SAME merge as /v1 (offers → profile → public), on this draft design
+      let member: { user: string; filesChosen: boolean; profile: boolean; offers: number } | null = null;
+      let built = { design, rowsById };
+      let from: Map<string, string> | null = null;
+      if (input.asMember) {
+        const [login] = await tx.$queryRaw<{ p: string | null; o: string | null }[]>`
+          SELECT member_profile_source_id AS p, member_offers_source_id AS o FROM api_user_login WHERE api_id = ${api.id}`;
+        const files = { profileSourceId: login?.p ?? null, offersSourceId: login?.o ?? null };
+        const user = personKey(input.asMember);
+        member = { user, filesChosen: !!(files.profileSourceId || files.offersSourceId), profile: false, offers: 0 };
+        if (member.filesChosen) {
+          const merged = await mergeMembers({ apiId: api.id, designVersion: null, design, idColumn: ds.idColumn, user, ids, rowsById, files });
+          if (merged) {
+            built = { design: merged.design, rowsById: merged.rowsById };
+            from = merged.from;
+            Object.assign(member, merged.stats);
+          }
+        }
+      }
+      const { response, notes: rawNotes } = buildResponse(ids, built.rowsById, built.design, ds.idColumn);
+      // a personal field's note names where its value came from, not the merge's private column
+      const notes = rawNotes.map((n) => (isPrivateColumn(n.column) ? { ...n, column: from?.get(`${n.id}\u0000${n.column}`) ?? 'personal' } : n));
 
       // POST {column} placeholders: Jivox fills them from ITS row. In the preview we use our
       // value for the field mapped to that Jivox column (if any), else "".
@@ -97,7 +120,7 @@ export function previewDesign(api: Api, brandSlug: string, input: PreviewInput) 
         const row = rowsById.get(id);
         if (!field || !row) return '';
         return (
-          (field.sourceColumn === ds.idColumn ? row.externalId : row.data[field.sourceColumn]) ?? ''
+          (field.sourceColumn === null ? null : field.sourceColumn === ds.idColumn ? row.externalId : row.data[field.sourceColumn]) ?? ''
         );
       };
       const sample = buildSampleRequest(request, summary, [...new Set(ids)], columnValue);
@@ -164,7 +187,11 @@ export function previewDesign(api: Api, brandSlug: string, input: PreviewInput) 
         responseHeaders: { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' },
         // Values that didn't go out as written: which id, key, column, value, and what was sent.
         notes,
-        warnings,
+        warnings: [
+          ...warnings,
+          ...(member && !member.filesChosen ? ["This API's login settings have no member files: a member gets the public answer (choose them with docs/tools/set-user-login.mjs until the Login tab)."] : []),
+        ],
+        member, // 9.5: who the answer is for (null = not signed in) and what was found for them
       };
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },

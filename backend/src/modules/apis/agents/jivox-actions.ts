@@ -140,7 +140,8 @@ async function markInterrupted(where: Prisma.JivoxContractActionWhereInput) {
 }
 
 // At start-up: every running row belongs to a process that's gone (this app runs as ONE server).
-export const interruptRunningOnBoot = () => markInterrupted({});
+// index.ts calls it with no filter; tests pass `where` to touch only their own rows (the dev DB is shared).
+export const interruptRunningOnBoot = (where: Prisma.JivoxContractActionWhereInput = {}) => markInterrupted(where);
 
 // ── Reading ──
 // An agent's history, newest first, in pages (cursor = the last row's id). Light rows by default

@@ -20,6 +20,9 @@
 import { randomBytes } from 'node:crypto';
 import type { Request } from 'express';
 import { hashApiToken, TOKEN_PATTERN } from '../../lib/api-token.js';
+import { env } from '../../config/env.js';
+import { checkUserToken, JWT_SHAPE, type UserLoginSettings } from '../../lib/user-token.js';
+import { mergeMembers, type MemberFiles } from './member-merge.js';
 import { logger } from '../../lib/logger.js';
 import { prisma } from '../../lib/prisma.js';
 import { buildResponse, type StoredRow } from '../apis/design/build-response.js';
@@ -49,7 +52,7 @@ export function readToken(req: Request): { token: string; style: HeaderStyle } |
 }
 
 type Resolved = {
-  token_id: string;
+  token_id: string | null; // null = a signed-in user's call (9.3): no API token
   token_name: string;
   revoked_at: Date | null;
   expires_at: Date | null;
@@ -77,6 +80,9 @@ async function resolveToken(req: Request, brandSlug: string, apiSlug: string, no
   if (!sent) {
     throw unauthorized('Missing token. Send it as "X-Api-Key: <token>" or "Authorization: Bearer <token>", as this API expects.');
   }
+  // Phase 9 (9.3): a signed-in user's access token (a JWT, in Authorization: Bearer) → user mode, if this API's
+  // login is on. Our own tokens (rtk_…) never reach this branch: their path below is unchanged (D9-10).
+  if (sent.style === 'bearer' && JWT_SHAPE.test(sent.token)) return resolveUser(sent.token, brandSlug, apiSlug, now, note);
   // Not even shaped like one of ours: no need to ask the database.
   if (!TOKEN_PATTERN.test(sent.token)) throw unauthorized(INVALID);
 
@@ -110,6 +116,47 @@ async function resolveToken(req: Request, brandSlug: string, apiSlug: string, no
   return row;
 }
 
+// ── 1b. A signed-in user's token (Phase 9, task 9.3) ──
+// ONE query by the URL: the API (+ brand, data, switches) and its login settings. No API, or login off →
+// the same 401 as an unknown token (nobody can probe which APIs use login). Then the token check
+// (lib/user-token.ts); the user is the chosen claim, trimmed + lower-cased (D9-9). The token is never stored.
+type ResolvedUser = Resolved & { member_profile_source_id: string | null; member_offers_source_id: string | null; login_enabled: boolean | null; issuer: string | null; jwks_url: string | null; audience: string | null; required_scope: string | null; allowed_clients: string[] | null; user_claim: UserLoginSettings['userClaim'] | null };
+async function resolveUser(token: string, brandSlug: string, apiSlug: string, now: Date, note?: CallNote): Promise<Resolved & { user: string; memberFiles: MemberFiles }> {
+  if (note) note.tokenKind = 'user';
+  const [row] = await prisma.$queryRaw<ResolvedUser[]>`
+    SELECT NULL::text AS token_id, ''::text AS token_name, NULL::timestamptz AS revoked_at, NULL::timestamptz AS expires_at, NULL::timestamptz AS last_used_at,
+           a.id AS api_id, a.slug AS api_slug, o.slug AS brand_slug, a.status::text AS status,
+           a.auth_header::text AS auth_header, a.feed_type::text AS feed_type,
+           a.design, a.design_version, d.id AS data_source_id, d.id_column,
+           COALESCE((SELECT json_agg(json_build_object('kind', s.kind, 'options', s.options, 'tokenId', s.token_id, 'own', s.apply_to_own_checks))
+                     FROM api_test_switches s WHERE s.api_id = a.id AND s.ends_at > now()), '[]'::json) AS switches,
+           l.enabled AS login_enabled, l.issuer, l.jwks_url, l.audience, l.required_scope, l.allowed_clients, l.user_claim::text AS user_claim,
+           l.member_profile_source_id, l.member_offers_source_id
+    FROM apis a
+    JOIN organizations o ON o.id = a.organization_id
+    JOIN data_sources d ON d.id = a.data_source_id
+    LEFT JOIN api_user_login l ON l.api_id = a.id
+    WHERE o.slug = ${brandSlug.toLowerCase()} AND a.slug = ${apiSlug.toLowerCase()}`;
+  if (!row || !row.login_enabled || !row.issuer || !row.jwks_url) {
+    if (note) note.userCheck = { result: 'invalid', reason: row ? 'user login is off for this API' : 'no such API' };
+    throw unauthorized(INVALID);
+  }
+  if (note) note.apiId = row.api_id;
+  const result = await checkUserToken(token, {
+    issuer: row.issuer, jwksUrl: row.jwks_url, audience: row.audience, requiredScope: row.required_scope,
+    allowedClients: row.allowed_clients ?? [], userClaim: row.user_claim ?? 'email',
+  }, { production: env.NODE_ENV === 'production', now });
+  if (note) note.userCheck = result.check;
+  if (!result.ok) {
+    // RFC 6750: tell the caller (Jivox's broker) what kind of problem it is
+    const kind = result.status === 403 ? 'insufficient_scope' : 'invalid_token';
+    const headers: Record<string, string> = result.status === 503 ? { 'Retry-After': '5' } : { 'WWW-Authenticate': `Bearer error="${kind}"` };
+    throw new V1Error(result.status, result.code, result.message, headers);
+  }
+  if (note) note.userRef = result.user.slice(0, 320);
+  return { ...row, user: result.user, memberFiles: { profileSourceId: row.member_profile_source_id, offersSourceId: row.member_offers_source_id } };
+}
+
 // The app's own self-check (task 4.5) calls /v1 like Jivox would. It sends this header so the call
 // doesn't count as the token being "used". The value is random per server start: nobody outside
 // this process can send it.
@@ -118,7 +165,7 @@ export const SELF_CHECK_HEADER = { name: 'x-platform-self-check', value: randomB
 // ── last_used_at: at most one write per token per minute, never delaying the answer (P4-8) ──
 const LAST_USED_EVERY_MS = 60_000;
 const lastUsedWrites = new Map<string, number>(); // tokenId → when we last wrote
-function noteTokenUse(row: Resolved, now: Date) {
+function noteTokenUse(row: Resolved & { token_id: string }, now: Date) {
   const last = Math.max(lastUsedWrites.get(row.token_id) ?? 0, row.last_used_at?.getTime() ?? 0);
   if (now.getTime() - last < LAST_USED_EVERY_MS) return;
   lastUsedWrites.set(row.token_id, now.getTime());
@@ -187,14 +234,17 @@ export function extractIds(summary: RequestSummary, max: number, query: Record<s
 }
 
 // The answer for these ids: ONE statement reads the rows of the data's current version (step 4).
-export async function answerIds(api: RuntimeApi, dataSourceId: string, idColumn: string, ids: string[], now = new Date()) {
+// `personalize` (9.4b, user mode only): swaps in the signed-in person's values before the answer is built.
+type Personalize = (rowsById: Map<string, StoredRow>) => Promise<{ design: StoredDesign; rowsById: Map<string, StoredRow> } | null>;
+export async function answerIds(api: RuntimeApi, dataSourceId: string, idColumn: string, ids: string[], now = new Date(), personalize?: Personalize) {
   const found = await prisma.$queryRaw<{ external_id: string; data: Record<string, string | null> }[]>`
     SELECT r.external_id, r.data FROM records r
     WHERE r.data_source_id = ${dataSourceId}
       AND r.generation = (SELECT active_generation FROM data_sources WHERE id = ${dataSourceId})
       AND r.external_id = ANY(${ids})`;
   const rowsById = new Map<string, StoredRow>(found.map((r) => [r.external_id, { externalId: r.external_id, data: r.data }]));
-  return { response: buildResponse(ids, rowsById, api.design, idColumn, now).response, rowsById };
+  const own = personalize ? await personalize(rowsById) : null;
+  return { response: buildResponse(ids, own?.rowsById ?? rowsById, own?.design ?? api.design, idColumn, now).response, rowsById };
 }
 
 // ── The whole call ──
@@ -204,7 +254,7 @@ export async function answerCall(req: Request, brandSlug: string, apiSlug: strin
   const now = new Date();
   const row = await resolveToken(req, brandSlug, apiSlug, now, note);
   const ownCheck = req.get(SELF_CHECK_HEADER.name) === SELF_CHECK_HEADER.value;
-  if (!ownCheck) noteTokenUse(row, now);
+  if (!ownCheck && row.token_id) noteTokenUse(row as Resolved & { token_id: string }, now); // user calls have no API token
   if (switches) switches.active = row.switches.filter((sw) => inScope(sw, row.token_id, ownCheck));
   const statusSwitch = switches && httpStatusFailure(switches);
   if (statusSwitch) throw statusSwitch;
@@ -224,7 +274,16 @@ export async function answerCall(req: Request, brandSlug: string, apiSlug: strin
   }
   const ids = extractIds(summary, request.maxIdsPerCall, req.query as Record<string, unknown>, req.body);
   if (note) note.ids = ids;
-  const { response, rowsById } = await answerIds(api, row.data_source_id, row.id_column, ids, now);
+  // 9.4b: a signed-in user's own values (offers → profile → public); service calls: exactly as before
+  const user = 'user' in row ? (row as Resolved & { user: string; memberFiles: MemberFiles }) : null;
+  const personalize = user && (user.memberFiles.profileSourceId || user.memberFiles.offersSourceId)
+    ? async (rows: Map<string, StoredRow>) => {
+        const merged = await mergeMembers({ apiId: api.id, designVersion: api.designVersion, design: api.design, idColumn: row.id_column, user: user.user, ids, rowsById: rows, files: user.memberFiles });
+        if (merged && note?.userCheck && 'result' in note.userCheck) (note.userCheck as { members?: unknown }).members = merged.stats;
+        return merged;
+      }
+    : undefined;
+  const { response, rowsById } = await answerIds(api, row.data_source_id, row.id_column, ids, now, personalize);
   if (note) note.found = rowsById.size;
   return switches ? applyToBody(switches, response as Envelope, ids, api.design) : response;
 }

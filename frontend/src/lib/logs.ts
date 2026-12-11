@@ -78,6 +78,11 @@ export function whoLabel(entry: LogEntry, tokens: Record<string, LogToken>): { t
       return { text: 'unknown token', detail: null, problem: true }
     case 'not_checked':
       return { text: 'token not checked', detail: null, problem: false }
+    case 'user': {
+      // 9.3: a signed-in user's token: who, or why it was refused
+      const ok = entry.userCheck?.result === 'ok'
+      return { text: entry.userRef ?? 'signed-in user', detail: ok ? 'signed-in user' : `user token refused: ${entry.userCheck?.reason ?? 'invalid'}`, problem: !ok }
+    }
     default:
       return { text: 'no token', detail: null, problem: true }
   }

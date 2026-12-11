@@ -29,8 +29,9 @@ export function buildItem(row: StoredRow, design: StoredDesign, idColumn: string
   const item: Item = { [design.idField.responseKey]: row.externalId };
   const notes: ValueNote[] = [];
   for (const field of design.fields) {
+    // 9.4b: a field without a public column (D9-15) has no value here: its default / empty rule applies
     const raw =
-      field.sourceColumn === idColumn ? row.externalId : (row.data[field.sourceColumn] ?? null);
+      field.sourceColumn === null ? null : field.sourceColumn === idColumn ? row.externalId : (row.data[field.sourceColumn] ?? null);
     if (raw !== null && raw.trim() !== '') {
       const converted = convertValue(field.type, raw);
       if (converted.ok) {
@@ -43,7 +44,7 @@ export function buildItem(row: StoredRow, design: StoredDesign, idColumn: string
         notes.push({
           id: row.externalId,
           responseKey: field.responseKey,
-          column: field.sourceColumn,
+          column: field.sourceColumn ?? '(none)',
           value: raw,
           used: `sent as written (text, not ${field.type})`,
         });
@@ -59,7 +60,7 @@ export function buildItem(row: StoredRow, design: StoredDesign, idColumn: string
     notes.push({
       id: row.externalId,
       responseKey: field.responseKey,
-      column: field.sourceColumn,
+      column: field.sourceColumn ?? '(none)',
       value: raw,
       used: fallback?.ok ? `default ${JSON.stringify(fallback.value)}` : omit ? 'left out (no default)' : 'sent as "" (no default)',
     });

@@ -10,7 +10,15 @@ export const createDataSourceSchema = z.object({
   // Defaults to the uploaded file's name (e.g. "products.csv").
   name: z.string().trim().min(1).max(100).optional(),
   // The column that identifies a row, e.g. "sku". Must be in the file's header.
+  // For a member file (9.4a): the column that identifies the PERSON (e.g. "email").
   idColumn: z.string().trim().min(1, 'Choose the id column').max(200),
+  // Phase 9 (9.4a, D9-8): what the file holds. Left out = products, exactly as before.
+  role: z.enum(['public', 'member_profile', 'member_offers'], 'role must be public, member_profile or member_offers').default('public'),
+  // member_offers only: the column that identifies the PRODUCT (e.g. "sku"); the key is person + product.
+  productColumn: z.string().trim().min(1).max(200).optional(),
+}).superRefine((v, ctx) => {
+  if (v.role === 'member_offers' && !v.productColumn) ctx.addIssue({ code: 'custom', path: ['productColumn'], message: 'Choose the column that identifies the product' });
+  if (v.role !== 'member_offers' && v.productColumn) ctx.addIssue({ code: 'custom', path: ['productColumn'], message: 'Only a member offers file has a product column' });
 });
 
 export const startImportSchema = z.object({

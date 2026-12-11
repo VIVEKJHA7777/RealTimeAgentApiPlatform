@@ -32,7 +32,7 @@ const MAX_ID_LENGTH = 100;
 const API_LOOKUP_TTL_MS = 10_000;
 
 // not_checked = a token was sent but the call failed before it was read (invalid JSON, too large)
-export type TokenKind = 'this_api' | 'other_api' | 'unknown' | 'not_checked' | 'none';
+export type TokenKind = 'this_api' | 'other_api' | 'unknown' | 'not_checked' | 'none' | 'user'; // user: a signed-in user's token (9.3)
 export type RecentCall = {
   id: string; // for lists (React keys); not secret
   at: string; // when the call arrived (ISO)
@@ -44,6 +44,7 @@ export type RecentCall = {
   errorMessage: string | null;
   tokenKind: TokenKind; // this_api = one of this API's tokens (maybe revoked / expired: see errorCode)
   tokenName: string | null; // only for this_api
+  userRef?: string | null; // only for user (9.3): the signed-in user, e.g. the email
   header: 'x_api_key' | 'bearer' | null; // where the token was sent (null = no token header)
   idCount: number | null; // null = the call failed before ids were read
   ids: string[]; // the first 10
@@ -64,6 +65,8 @@ export type CallNote = {
   tokenKind: TokenKind;
   tokenName?: string;
   tokenId?: string; // the call log tells same-named tokens apart (7.3)
+  userRef?: string; // 9.3: the signed-in user (the chosen claim, e.g. the email; D9-11)
+  userCheck?: import('../../lib/user-token.js').UserCheck | { result: 'invalid'; reason: string }; // what was checked (never the token)
   header: RecentCall['header'];
   ids?: string[];
   found?: number;
@@ -132,6 +135,7 @@ async function finish(req: Request, res: Response, note: CallNote) {
       errorMessage: failure?.message ?? null,
       tokenKind: note.tokenKind,
       tokenName: note.tokenKind === 'this_api' ? (note.tokenName ?? null) : null,
+      ...(note.tokenKind === 'user' && { userRef: note.userRef ?? null }), // 9.3
       header: note.header,
       idCount: note.ids?.length ?? null,
       ids: (note.ids ?? []).slice(0, MAX_IDS_SHOWN).map((id) => shorten(id).slice(0, MAX_ID_LENGTH)),
