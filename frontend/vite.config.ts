@@ -19,6 +19,7 @@ export default defineConfig({
     // and (from Phase 1) login cookies just work.
     proxy: {
       '/api': 'http://localhost:4000',
+      '/v1': 'http://localhost:4000', // 9.7e: the Login tab calls /v1 with a test sign-in token
     },
   },
 })

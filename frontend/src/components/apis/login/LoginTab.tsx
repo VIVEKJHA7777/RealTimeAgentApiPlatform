@@ -34,7 +34,9 @@ import {
   toLoginInput,
   withBrandstore,
 } from '@/lib/user-login'
+import { TESTER_CLIENT } from '@/lib/test-signin'
 import { cn } from '@/lib/utils'
+import { TestSignIn } from './TestSignIn'
 
 const NONE = '__none__'
 const CLAIMS = [
@@ -291,6 +293,16 @@ export function LoginTab() {
           </dl>
         )}
       </Card>
+
+      {/* ── Sign in as a test user (9.7e) ── */}
+      <TestSignIn
+        brandSlug={brandSlug}
+        apiSlug={api.slug}
+        saved={base.userLogin}
+        test={test && test.result.ok && test.url === (base.userLogin.discoveryUrl ?? '').trim() ? test.result : null}
+        draftHasTester={draft.allowedClients.includes(TESTER_CLIENT)}
+        onAllowTester={() => set({ allowedClients: [...draft.allowedClients, TESTER_CLIENT] })}
+      />
 
       {/* ── Try a token (9.7b) ── */}
       <TryToken brandSlug={brandSlug} apiSlug={api.slug} saved={!!base.userLogin.issuer && !!base.userLogin.jwksUrl} dirty={dirty} />

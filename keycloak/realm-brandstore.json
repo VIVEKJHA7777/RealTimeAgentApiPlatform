@@ -480,6 +480,53 @@
         "loyalty.read",
         "offline_access"
       ]
+    },
+    {
+      "clientId": "api-platform-tester",
+      "name": "API Platform: test sign-in",
+      "description": "The Login tab signs a test user in (Authorization Code + PKCE, no secret) to try /v1 with their token. Other app addresses: keycloak/tester-client.sh setup.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:5173/oauth/test-signin",
+        "http://localhost:5174/oauth/test-signin"
+      ],
+      "webOrigins": [
+        "http://localhost:5173",
+        "http://localhost:5174"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience: brandstore-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "brandstore-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ],
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "email",
+        "roles",
+        "web-origins",
+        "acr"
+      ],
+      "optionalClientScopes": [
+        "loyalty.read"
+      ]
     }
   ],
   "users": [

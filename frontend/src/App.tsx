@@ -7,6 +7,7 @@ import { DataTab } from '@/components/apis/data/DataTab'
 import { DesignTab } from '@/components/apis/design/DesignTab'
 import { JivoxTab } from '@/components/apis/jivox/JivoxTab'
 import { LoginTab } from '@/components/apis/login/LoginTab'
+import { TestSignInCallback } from '@/pages/TestSignInCallback'
 import { LogsTab } from '@/components/apis/call-log/LogsTab'
 import { TestTab } from '@/components/apis/test/TestTab'
 import { ApiPage } from '@/pages/ApiPage'
@@ -24,6 +25,8 @@ import { SignupPage } from '@/pages/SignupPage'
 export default function App() {
   return (
     <Routes>
+      {/* 9.7e: Keycloak returns the test sign-in window here (no app layout, no login needed: it only hands the code over) */}
+      <Route path="/oauth/test-signin" element={<TestSignInCallback />} />
       <Route element={<RedirectIfAuthed />}>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />

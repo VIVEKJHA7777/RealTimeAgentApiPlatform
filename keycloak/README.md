@@ -133,3 +133,15 @@ re-opens connections; the first login after a pause can be about 1 s slower.
 - Changes are live at once and stored in Keycloak's database: **no redeploy**, and they survive restarts. Without `RENDER=1` the command acts on the Mac's Keycloak.
 
 **Changing the realm later:** the import runs only when the realm doesn't exist yet. Either change it in the admin console, or wipe the `keycloak` database so the next start re-imports it.
+
+## Test sign-in client (`api-platform-tester`, task 9.7e)
+
+The app's Login tab signs a test user in with this **public** client (no secret, PKCE, no password logins) to try
+`/v1` with their token. It may only return to the app's `/oauth/test-signin`, and only the app's pages may read the
+token (CORS). Add or change the app addresses (no redeploy):
+
+    bash keycloak/tester-client.sh setup http://localhost:5174 http://localhost:5173
+    RENDER=1 bash keycloak/tester-client.sh setup https://api-platform-phnn.onrender.com http://localhost:5173
+    RENDER=1 bash keycloak/tester-client.sh show
+
+An API accepts these tokens only when its Allowed clients include `api-platform-tester` (Login tab → "Allow test sign-ins").
