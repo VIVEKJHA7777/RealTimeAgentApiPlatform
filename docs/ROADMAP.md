@@ -111,14 +111,15 @@ All brands use the same server, and their data never mixes.
 | Phase | Name | Doc file | Status |
 |---|---|---|---|
 | 0 | Project setup and foundation | [phase-00-setup.md](phases/phase-00-setup.md) | Verified |
-| 1 | Login and brands | [phase-01-auth-and-brands.md](phases/phase-01-auth-and-brands.md) | Built + verified by Claude (2026-10-10); waiting for your check |
+| 1 | Login and brands | [phase-01-auth-and-brands.md](phases/phase-01-auth-and-brands.md) | ✅ Done (2026-10-10) |
 | 2 | APIs and their data | [phase-02-apis-and-data.md](phases/phase-02-apis-and-data.md) | ✅ Done (built + verified end to end by Claude, task 2.8) |
-| 3 | Response and request design | [phase-03-api-design.md](phases/phase-03-api-design.md) | Not started (plan draft) |
-| 4 | Tokens, live endpoint, testing | [phase-04-tokens-endpoint-testing.md](phases/phase-04-tokens-endpoint-testing.md) | Not started (plan draft) |
-| 5 | Contract generator | [phase-05-contract-generator.md](phases/phase-05-contract-generator.md) | Not started (plan draft) |
-| 6 | Public URL + Jivox MCP integration | [phase-06-jivox-integration.md](phases/phase-06-jivox-integration.md) | Not started (plan draft) |
-| 7 | Testing aids (request log, failure switches) | [phase-07-testing-aids.md](phases/phase-07-testing-aids.md) | Not started (plan draft) |
-| 8 | Deploy online | [phase-08-deploy.md](phases/phase-08-deploy.md) | Not started (plan draft) |
+| 3 | Response and request design | [phase-03-api-design.md](phases/phase-03-api-design.md) | ✅ Done (2026-10-11; `array` + `date` types added 2026-10-27) |
+| 4 | Tokens, live endpoint, testing | [phase-04-tokens-endpoint-testing.md](phases/phase-04-tokens-endpoint-testing.md) | ✅ Done (2026-10-12) |
+| 5 | Contract generator | [phase-05-contract-generator.md](phases/phase-05-contract-generator.md) | ✅ Done (2026-10-12) |
+| 6 | Public URL + Jivox MCP integration | [phase-06-jivox-integration.md](phases/phase-06-jivox-integration.md) | ✅ Nearly (live on Render; qa3 two-agent check left) |
+| 7 | Testing aids (request log, failure switches) | [phase-07-testing-aids.md](phases/phase-07-testing-aids.md) | In progress (7.1–7.6 built; 7.7 qa3 run left) |
+| 8 | Deploy online | [phase-08-deploy.md](phases/phase-08-deploy.md) | Not started (plan draft; the Render deploy of 6.0 covers part of it) |
+| 9 | User login + personalized data (Jivox User Login Support) | [phase-09-user-login.md](phases/phase-09-user-login.md) | In progress (9.0, 9.1 done 2026-12-11; next 9.1b Render) |
 
 Plan drafts for Phases 3–8 give the direction; each gets a detailed review (decisions, questions) right before it starts.
 Status values: `Not started` → `In progress` → `Built` (Claude done) → `Verified` (you checked it)
@@ -155,7 +156,7 @@ cloudflared tunnel; per-API Jivox connection (MCP URL + encrypted agent access k
 agent's bound fields; submit_contract, get_contracts, activate_contract; history.
 *Done when:* a contract is submitted, **verified** and activated on qa3 from our UI.
 
-**Phase 7: Testing aids**
+**Phase 7: Testing aids** (7.1–7.6 built: call log + Logs tab, 12 test switches + banner)
 Request log (what Jivox sent), failure switches (no `no-store`, `status: failure`, duplicate
 id, missing id, wrong type, slow > 3 s, HTTP 500).
 *Done when:* each switch makes Jivox verification fail with matching evidence.
@@ -163,6 +164,13 @@ id, missing id, wrong type, slow > 3 s, HTTP 500).
 **Phase 8: Deploy online**
 Host backend + DB + frontend with a fixed HTTPS URL; contracts use it.
 *Done when:* Jivox qa3 works with the laptop switched off.
+
+**Phase 9: User login + personalized data** (planned 2026-12-11)
+Jivox's User Login Support: Keycloak as the brand's identity provider (Render free, own workspace, Neon);
+the broker passes the signed-in user's access token to our `/v1`, which checks it (JWKS), identifies the user
+(email) and answers with their member data (member profile + member offers, falling back to public values).
+Everything opt-in per API; existing behaviour unchanged, proven by `run-all.sh` against a baseline.
+*Done when:* two users signed in through ChatGPT see different values from the same agent on qa-auto5.
 
 ---
 
@@ -185,3 +193,5 @@ Host backend + DB + frontend with a fixed HTTPS URL; contracts use it.
 | 2026-10-11 | **Phase 3 decisions R9 + R10:** any data column can feed any Jivox field (names never need to match); a value that doesn't fit its field's type is **sent as written** by default (per field `onMismatch`: send / default), because the user tests Jivox with imperfect feeds. | Your requests during 3.2 and 3.7. |
 | 2026-10-11 | Idea for Phase 7: **check every incoming call against the template** (log what Jivox sent vs what the contract says) + optional **strict mode** (wrong request → 400). (Proposed; decided at the Phase 7 review.) | The platform's main job is testing Jivox agents. |
 | 2026-10-12 | **Phase 4 done.** Added during it at the user's request: tokens viewable any time, expiry per token with Extend + Renew, **Recent calls** (last 5 live calls per API), and **R11** empty values sent as `""` by default. | User decisions during Phase 4. |
+| 2026-12-11 | **Phase 9 added: user login + personalized data** (Jivox User Login Support). Keycloak as IdP on Render free (own workspace) + Neon; member data in two kinds; users identified by email; verification through Jivox's Test login token; broker holds access + refresh tokens. Rule: everything opt-in per API, every existing test must keep passing (`run-all.sh` baseline). | The new Jivox feature (user's requirement + corrections, 2026-12-11). |
+| 2026-12-11 | **9.1: Keycloak 26.8.2 tested on the Mac**; memory peak ~498 MB with heap 160 + metaspace 192 (metaspace 160 crashed). Try Render free; fallbacks: hosted Keycloak free plan, 2 GB instance, other OIDC provider. | Measured go / no-go; the user chose to try Render free. |

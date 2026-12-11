@@ -112,7 +112,12 @@ const agents = async (a: string) => Number((await db.query(`SELECT count(*) FROM
 const before = await agents(apiId);
 eq(`deleting the API deletes its agents and tokens in one go (${before} agents)`, [await tryIt(`DELETE FROM apis WHERE id = $1`, [apiId]), await agents(apiId), Number((await db.query(`SELECT count(*) FROM api_tokens WHERE api_id = $1`, [apiId])).rows[0].count)], ['ok', 0, 0]);
 eq('the other API keeps its agent', await agents(api2Id), 1);
+// "Can the (api_id, created_at) index serve the agent list in order?" With only seq scans off, Postgres may rightly
+// pick the (api_id, name) index + a sort on a 2-row table (depends on statistics: flaky, seen 2026-12-11). With
+// bitmap scans and sorts off too, only an index that already gives created_at order can answer.
 await db.query('SET LOCAL enable_seqscan = off');
+await db.query('SET LOCAL enable_bitmapscan = off');
+await db.query('SET LOCAL enable_sort = off');
 const plan = (await db.query(`EXPLAIN SELECT id FROM jivox_agents WHERE api_id = $1 ORDER BY created_at`, [api2Id])).rows.map((r) => r['QUERY PLAN']).join(' ');
 eq('the agent list uses the (api_id, created_at) index', /jivox_agents_api_id_created_at_idx/.test(plan), true);
 await db.query('ROLLBACK');

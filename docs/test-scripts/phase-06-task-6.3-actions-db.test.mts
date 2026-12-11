@@ -95,7 +95,11 @@ await db.query(`UPDATE jivox_contract_actions SET started_by_id = $1 WHERE agent
 eq('deleting the user who started actions keeps the history; "started by" becomes empty', [await tryIt(`DELETE FROM users WHERE id = $1`, [helper]), await count('agent_id = $1 AND started_by_id IS NULL', [g2]) > 0, await count('agent_id = $1 AND started_by_id IS NOT NULL', [g2])], ['ok', true, 0]);
 const n1 = await count('agent_id = $1', [g1]);
 eq(`deleting an agent deletes its history (${n1} rows), the other agent's stays`, [await tryIt(`DELETE FROM jivox_agents WHERE id = $1`, [g1]), await count('agent_id = $1', [g1]), await count('agent_id = $1', [g2]) > 0], ['ok', 0, true]);
+// Bitmap scans + sorts off too: only an index already in started_at order can answer (stable whatever the
+// statistics say; the same fix as 5.1, 2026-12-11).
 await db.query('SET LOCAL enable_seqscan = off');
+await db.query('SET LOCAL enable_bitmapscan = off');
+await db.query('SET LOCAL enable_sort = off');
 const plan = (await db.query(`EXPLAIN SELECT id FROM jivox_contract_actions WHERE agent_id = $1 ORDER BY started_at DESC LIMIT 20`, [g2])).rows.map((r) => r['QUERY PLAN']).join(' ');
 eq('the history uses the (agent_id, started_at DESC) index', /jivox_contract_actions_agent_id_started_at_idx/.test(plan), true);
 await db.query('ROLLBACK');

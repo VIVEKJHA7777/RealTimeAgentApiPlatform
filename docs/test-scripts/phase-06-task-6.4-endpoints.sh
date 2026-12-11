@@ -114,8 +114,12 @@ submit $A2; check "another agent submits meanwhile → fine (verified, its own v
 wait $W1
 check "the slow first one finishes normally" "200 verified" "$(cat $T/p1c) $(ex 'o.action.outcome' < $T/p1)"
 control $A1P '{"submit":""}'
+# The fake answers in milliseconds: on a busy machine the first submit could FINISH before the 6th curl
+# starts (then a 2nd submit is rightly allowed). Slow Jivox down for the burst so all 6 overlap (fixed 2026-12-11).
+control $A2P '{"submit":"slow"}'
 PIDS=""; for i in 1 2 3 4 5 6; do (curl -s -o /dev/null -w '%{http_code}\n' -b $T/a -X POST "$API/organizations/$S/apis/$P/agents/$A2/jivox/submit" -H "$H" -d @$T/anyway.json >> $T/burst) & PIDS="$PIDS $!"; done; wait $PIDS
 check "6 submits at once on one agent → 1 sent, 5 × 409 (Jivox got exactly one more)" "1 5" "$(grep -c 200 $T/burst) $(grep -c 409 $T/burst)"
+control $A2P '{"submit":""}'
 
 echo "6. History"
 req a GET "apis/$P/agents/$A1/jivox/actions"

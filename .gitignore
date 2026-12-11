@@ -21,3 +21,8 @@ npm-debug.log*
 .DS_Store
 .vscode/
 .idea/
+
+# Keycloak (Phase 9): local downloads (Keycloak + Java 25) and generated secrets never go to git
+keycloak/local/
+keycloak/.env.local
+keycloak/.env.render

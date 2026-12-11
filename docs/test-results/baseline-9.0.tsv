@@ -1,0 +1,61 @@
+suite	passed	failed	seconds	status
+backend: type-check	1	0	1	ok
+frontend: type-check	1	0	2	ok
+frontend: production build	1	0	1	ok
+field-types-array-date.test.ts	81	0	1	ok
+phase-01-task-1.4-auth.sh	-	-	-	skipped: stops PostgreSQL and deletes ALL users: run it by hand
+phase-01-task-1.5-organizations.sh	-	-	-	skipped: deletes ALL users (ALLOW_DELETE_ALL_USERS=1)
+phase-02-task-2.2-preview.sh	53	0	4	ok
+phase-02-task-2.3-import.sh	56	0	92	ok
+phase-02-task-2.4-browse-download-delete.sh	98	0	89	ok
+phase-02-task-2.5-apis.sh	87	0	8	ok
+phase-03-task-3.1-feed-schemas.sh	45	0	3	ok
+phase-03-task-3.2-response-design.sh	69	0	7	ok
+phase-03-task-3.3-value-types.sh	34	0	4	ok
+phase-03-task-3.4-request-design.sh	51	0	4	ok
+phase-03-task-3.5-preview.sh	41	0	4	ok
+phase-03-task-3.6-data-guard.sh	24	0	14	ok
+phase-03-task-3.7-design-lib.test.ts	26	0	2	ok
+phase-03-task-3.8-end-to-end.sh	33	0	3	ok
+phase-04-task-4.1-tokens-db.test.mts	39	0	4	ok
+phase-04-task-4.2-tokens.sh	65	0	14	ok
+phase-04-task-4.3-v1-big.sh	4	0	13	ok
+phase-04-task-4.3-v1-endpoint.sh	59	0	16	ok
+phase-04-task-4.4-publish.sh	37	0	5	ok
+phase-04-task-4.5-try-and-self-check.sh	41	0	4	ok
+phase-04-task-4.6-tokens-lib.test.ts	25	0	2	ok
+phase-04-task-4.7-testing-lib.test.ts	13	0	1	ok
+phase-04-task-4.8-busy-503.sh	5	0	13	ok
+phase-04-task-4.8-load-and-races.mts	41	0	65	ok
+phase-04-task-4.8b-recent-calls.sh	51	0	14	ok
+phase-04-task-4.8c-recent-calls-lib.test.ts	21	0	2	ok
+phase-04-task-4.9-end-to-end.sh	53	0	16	ok
+phase-05-task-5.1-agents-db.test.mts	37	0	2	ok
+phase-05-task-5.2-agents.sh	57	0	22	ok
+phase-05-task-5.3-contract-lib.test.ts	24	0	1	ok
+phase-05-task-5.3-contract.sh	30	0	4	ok
+phase-05-task-5.4-checklist-lib.test.ts	4	0	1	ok
+phase-05-task-5.4-checklist.sh	29	0	4	ok
+phase-05-task-5.5-agents-lib.test.ts	20	0	1	ok
+phase-05-task-5.5-edit-scenarios.sh	31	0	5	ok
+phase-05-task-5.6-design-vs-agents.sh	62	0	27	ok
+phase-05-task-5.6-shape-lib.test.ts	33	0	1	ok
+phase-05-task-5.7-end-to-end.sh	43	0	7	ok
+phase-06-task-6.0-deploy-lib.test.ts	10	0	1	ok
+phase-06-task-6.0-deploy.sh	-	-	-	skipped: needs a production server (BASE=…)
+phase-06-task-6.2-fake-writes.sh	32	0	10	ok
+phase-06-task-6.3-actions-db.test.mts	43	0	2	ok
+phase-06-task-6.4-answers-lib.test.ts	34	0	1	ok
+phase-06-task-6.4-endpoints.sh	41	0	76	ok
+phase-06-task-6.5-jivox-ui-lib.test.ts	13	0	2	ok
+phase-06-task-6.6-hyphen-keys.sh	15	0	4	ok
+phase-06-task-6.7-end-to-end.sh	21	0	8	ok
+phase-07-fix-overview-jivox-step-lib.test.ts	10	0	1	ok
+phase-07-task-7.1-db.test.mts	26	0	2	ok
+phase-07-task-7.2-call-log.sh	36	0	24	ok
+phase-07-task-7.2-queue-lib.test.mts	14	0	1	ok
+phase-07-task-7.3-logs-api.sh	45	0	11	ok
+phase-07-task-7.4-switches.sh	50	0	23	ok
+phase-07-task-7.5-logs-lib.test.ts	24	0	2	ok
+phase-07-task-7.6-switches-lib.test.ts	13	0	1	ok
+phase-09-task-9.0-discovery.test.sh	16	0	1	ok
