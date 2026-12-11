@@ -110,6 +110,14 @@ export function personalSteps(field: Pick<DesignField, 'member' | 'sourceColumn'
   steps.push(field.default.trim() ? `default ${field.default.trim()}` : (field.onEmpty ?? 'empty_string') === 'omit' ? 'left out' : '""')
   return steps
 }
+// A member column named like ANOTHER Jivox field (e.g. current_price picked for the currency field): probably the
+// wrong row. Not an error (any column may feed any field), a "did you mean" for the screen.
+export function personalLooksMisplaced(field: Pick<DesignField, 'member' | 'jivoxColumn' | 'sourceColumn'>, jivoxNames: Set<string>) {
+  return (['offers', 'profile'] as const).flatMap((kind) => {
+    const c = field.member?.[kind]
+    return c && jivoxNames.has(c) && c !== field.jivoxColumn && c !== field.sourceColumn ? [{ kind, column: c }] : []
+  })
+}
 // A member column the chosen files don't have (any more): shown as a problem next to the picker.
 export function missingMemberColumns(field: Pick<DesignField, 'member'>, files: MemberFiles): string[] {
   const out: string[] = []

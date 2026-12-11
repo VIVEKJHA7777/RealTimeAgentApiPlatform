@@ -3,7 +3,7 @@
 // files don't have.
 //   cd frontend && npx tsx ../docs/test-scripts/phase-09-task-9.4d-personal-value-lib.test.ts
 import type { UserLoginState } from '../../frontend/src/lib/api-types.ts'
-import { hasMemberFiles, memberFilesOf, missingMemberColumns, personalSteps } from '../../frontend/src/lib/member-files.ts'
+import { hasMemberFiles, memberFilesOf, missingMemberColumns, personalLooksMisplaced, personalSteps } from '../../frontend/src/lib/member-files.ts'
 let pass = 0, fail = 0
 const eq = (name: string, a: unknown, b: unknown) => { const ok = JSON.stringify(a) === JSON.stringify(b); ok ? pass++ : fail++; console.log(`${ok ? '✔' : '✘'} ${name}${ok ? '' : `\n   got ${JSON.stringify(a)}\n   exp ${JSON.stringify(b)}`}`) }
 
@@ -35,6 +35,14 @@ eq('columns that exist → no problem', missingMemberColumns({ member: { offers:
 eq('a column the file lacks / the person column (not sendable) → named', missingMemberColumns({ member: { offers: 'nope', profile: 'email' } }, files), ['the offers file "Offers" has no "nope"', 'the profile file "Profile" has no "email"'])
 eq('a personal value but no file chosen → says so', missingMemberColumns({ member: { profile: 'tier' } }, memberFilesOf(state(null, 'o1'))), ['no profile file is chosen in the login settings'])
 eq('no personal value → nothing', missingMemberColumns({ member: undefined }, files), [])
+
+console.log('— "is this the right row?" (2026-12-12)')
+const names = new Set(['currency', 'current_price', 'sub_title'])
+eq('current_price picked for the currency field → flagged', personalLooksMisplaced({ jivoxColumn: 'currency', sourceColumn: 'currency', member: { offers: 'current_price' } }, names), [{ kind: 'offers', column: 'current_price' }])
+eq('the same name, the public column, or a non-Jivox name (member_price) → fine', [
+  personalLooksMisplaced({ jivoxColumn: 'current_price', sourceColumn: 'priceUSD', member: { offers: 'current_price' } }, names),
+  personalLooksMisplaced({ jivoxColumn: 'sub_title', sourceColumn: 'currency', member: { profile: 'currency' } }, names),
+  personalLooksMisplaced({ jivoxColumn: 'currency', sourceColumn: 'currency', member: { offers: 'member_price' } }, names)], [[], [], []])
 
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

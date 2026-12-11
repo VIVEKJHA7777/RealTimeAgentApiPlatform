@@ -13,7 +13,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import type { ColumnInfo, ErrorDetail, FeedSchema, FieldType, JivoxField, ValueCheck } from '@/lib/api-types'
 import { type Draft, type DraftField, matchColumn, problemsFor, suggestKey, suggestType, uniqueKey, newUid } from '@/lib/design'
 import { formatNumber } from '@/lib/format'
-import { hasMemberFiles, type MemberFiles, missingMemberColumns, personalSteps } from '@/lib/member-files'
+import { hasMemberFiles, type MemberFiles, missingMemberColumns, personalLooksMisplaced } from '@/lib/member-files'
 import { SearchSelect } from '@/components/SearchSelect'
 import { cn } from '@/lib/utils'
 import { ColumnSelect, JivoxFieldButton, JivoxFieldPicker, TierBadge, TypePicker } from './field-controls'
@@ -43,6 +43,7 @@ export function ResponseFields({ draft, onChange, schema, columns, info, idColum
   const focusRowAfterRemove = (index: number) =>
     (document.querySelector<HTMLElement>(`[aria-label^="Jivox field of field ${index + 1}:"]`) ?? addRef.current)?.focus()
   const byName = new Map(schema.fields.map((f) => [f.name, f]))
+  const jivoxNames = new Set(byName.keys())
   const choosable = schema.fields.filter((f) => f.name !== schema.idColumn)
   const used = new Set(draft.fields.map((f) => f.jivoxColumn))
   const keys = () => [draft.idKey, ...draft.fields.map((f) => f.responseKey)]
@@ -140,6 +141,7 @@ export function ResponseFields({ draft, onChange, schema, columns, info, idColum
     onJivox: (jivox) => changeJivox(field, jivox),
     agentNames: agentUse?.get(field.jivoxColumn) ?? [],
     memberFiles,
+    jivoxNames,
   })
 
   return (
@@ -249,7 +251,7 @@ export function ResponseFields({ draft, onChange, schema, columns, info, idColum
                 // 9.4d: where a signed-in user's value comes from
                 <span className="mt-1 flex min-w-0 items-center gap-1 text-xs text-violet-700 dark:text-violet-300">
                   <UserRound className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate font-mono">{personalSteps(field).join(' → ')}</span>
+                  <span className="truncate">Signed-in: {[field.member.offers && `their offer ${field.member.offers}`, field.member.profile && `their profile ${field.member.profile}`].filter(Boolean).join(', else ')}{field.sourceColumn === null ? ' (members only)' : ', else the product value'}</span>
                 </span>
               )}
               <AgentUse names={props.agentNames} compact />
@@ -350,6 +352,7 @@ type FieldEditorProps = {
   onJivox: (jivox: JivoxField) => void
   agentNames: string[]
   memberFiles: MemberFiles
+  jivoxNames: Set<string> // every Jivox field name of the feed ("did you mean that row?")
 }
 
 // "Used by axas · Agent 1": a Jivox agent's contract answers this field live (5.6), so removing it
@@ -446,7 +449,7 @@ function FieldRow(
       </div>
       <AgentUse names={props.agentNames} />
       <FieldNotes problems={problems} check={check} field={field} suggested={props.suggested} onUpdate={onUpdate} />
-      <PersonalValue field={field} files={props.memberFiles} onUpdate={onUpdate} n={n} />
+      <PersonalValue field={field} files={props.memberFiles} jivoxNames={props.jivoxNames} onUpdate={onUpdate} n={n} />
     </div>
   )
 }
@@ -496,7 +499,7 @@ function FieldForm(props: FieldEditorProps) {
         <Input id={id('default')} value={field.default} placeholder={(field.onEmpty ?? 'empty_string') === 'omit' ? 'none: the key is left out' : 'none: "" is sent'} aria-invalid={has(problems, 'default') || undefined} onChange={(e) => onUpdate({ default: e.target.value })} />
       </div>
       <FieldNotes problems={problems} check={check} field={field} suggested={props.suggested} onUpdate={onUpdate} />
-      <PersonalValue field={field} files={props.memberFiles} onUpdate={onUpdate} n={props.index + 1} stacked />
+      <PersonalValue field={field} files={props.memberFiles} jivoxNames={props.jivoxNames} onUpdate={onUpdate} n={props.index + 1} stacked />
     </div>
   )
 }
@@ -579,74 +582,116 @@ function PublicColumn({ field, columns, info, onColumn, onUpdate, invalid, label
 const NONE = '(none)'
 // "Personal value": where a SIGNED-IN user's value comes from (offers → profile → products → default).
 // Only shown when the API's login settings have member files, or the field already has one.
-function PersonalValue({ field, files, onUpdate, n, stacked }: { field: DraftField; files: MemberFiles; onUpdate: (p: Partial<DraftField>) => void; n: number; stacked?: boolean }) {
+// Written as numbered steps in plain words (the user, 2026-12-12: "make it so a user can understand").
+function PersonalValue({ field, files, jivoxNames, onUpdate, n, stacked }: { field: DraftField; files: MemberFiles; jivoxNames: Set<string>; onUpdate: (p: Partial<DraftField>) => void; n: number; stacked?: boolean }) {
   const [open, setOpen] = useState(false)
   const set = !!field.member
   if (!set && !hasMemberFiles(files)) return null
   const missing = missingMemberColumns(field, files)
+  const misplaced = personalLooksMisplaced(field, jivoxNames)
+  const membersOnly = field.sourceColumn === null
   const setMember = (kind: 'offers' | 'profile', column: string) => {
     const next = { ...field.member, [kind]: column === NONE ? undefined : column }
     const empty = !next.offers && !next.profile
     // no personal value left → a members-only field needs its public column back
     onUpdate({ member: empty ? undefined : next, ...(empty && field.sourceColumn === null && { sourceColumn: '' }) })
   }
-  const pickers = (
-    <div className={cn('grid gap-2', stacked ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2')}>
-      {(['offers', 'profile'] as const).map((kind) => {
-        const file = files[kind]
-        const value = field.member?.[kind]
-        return (
-          <div key={kind} className="min-w-0">
-            <p className="mb-1 text-xs text-muted-foreground">
-              {kind === 'offers' ? 'From member offers (this person + product)' : 'From the member profile (this person)'}
-              {file ? <span className="font-mono"> · {file.name}</span> : ' · no file chosen'}
-            </p>
-            <SearchSelect
-              label={`Personal value of field ${n} from ${kind}`}
-              options={[{ value: NONE }, ...(file?.columns ?? []).map((c) => ({ value: c })), ...(value && !file?.columns.includes(value) ? [{ value, hint: 'not in the file' }] : [])]}
-              value={value ?? NONE}
-              onChange={(c) => setMember(kind, c)}
-              className="font-mono text-xs"
-            />
-          </div>
-        )
-      })}
-      <label className={cn('flex items-center gap-2 text-xs', !set && 'opacity-50')}>
-        <input
-          type="checkbox"
-          className="size-3.5 accent-primary"
-          disabled={!set}
-          checked={field.sourceColumn === null}
-          onChange={(e) => onUpdate({ sourceColumn: e.target.checked ? null : '' })}
-        />
-        No public value (members only): everyone else gets the default
-      </label>
-    </div>
+  const fallback = membersOnly
+    ? (field.default.trim() ? `the default "${field.default.trim()}"` : (field.onEmpty ?? 'empty_string') === 'omit' ? 'nothing (the key is left out)' : 'an empty value ""')
+    : field.sourceColumn ? `the product value (${field.sourceColumn})` : 'the product value'
+  const field_ = <code className="font-mono font-semibold text-foreground">{field.jivoxColumn || `field ${n}`}</code>
+
+  // the summary under the row: "Signed-in shoppers: ① offer current_price → ② profile tier → else the product value"
+  const summary = set ? (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
+      <span>Signed-in shoppers get</span>
+      {field.member?.offers && <Step k="offer" v={field.member.offers} />}
+      {field.member?.offers && field.member?.profile && <span>, else</span>}
+      {field.member?.profile && <Step k="profile" v={field.member.profile} />}
+      <span>· if they have no row: {fallback}</span>
+    </span>
+  ) : (
+    <span className="text-muted-foreground">None: everyone gets the product value</span>
   )
+
+  const source = (kind: 'offers' | 'profile', num: number) => {
+    const file = files[kind]
+    const value = field.member?.[kind]
+    return (
+      <div className={cn('grid items-center gap-x-3 gap-y-1', stacked ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]')}>
+        <div className="flex min-w-0 items-start gap-2">
+          <Num n={num} />
+          <div className="min-w-0">
+            <p className="font-medium text-foreground">{kind === 'offers' ? 'Their offer for this product' : 'Their profile'}</p>
+            <p className="truncate text-muted-foreground" title={file?.name}>
+              {file ? `${kind === 'offers' ? 'Member offers' : 'Member profile'} file: ${file.name}` : `No ${kind === 'offers' ? 'member offers' : 'member profile'} file chosen (Login tab)`}
+            </p>
+          </div>
+        </div>
+        {file || value ? (
+          <SearchSelect
+            label={`Personal value of ${field.jivoxColumn || `field ${n}`} from ${kind}`}
+            options={[{ value: NONE, hint: 'not used' }, ...(file?.columns ?? []).map((c) => ({ value: c })), ...(value && !file?.columns.includes(value) ? [{ value, hint: 'not in the file' }] : [])]}
+            value={value ?? NONE}
+            onChange={(c) => setMember(kind, c)}
+            className="font-mono text-xs"
+          />
+        ) : (
+          <span className="text-muted-foreground">Skipped</span>
+        )}
+      </div>
+    )
+  }
+
   return (
-    <div className={cn('mt-1.5 rounded-lg border border-violet-500/20 bg-violet-500/5 text-xs', stacked ? 'p-3' : 'mx-1 px-2.5 py-1.5')}>
+    <div className={cn('mt-1.5 rounded-lg border border-violet-500/20 bg-violet-500/5 text-xs', stacked ? 'p-3' : 'mx-1 px-3 py-2')}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="flex items-center gap-1 font-medium text-violet-700 dark:text-violet-300">
+        <span className="flex shrink-0 items-center gap-1 font-medium text-violet-700 dark:text-violet-300">
           <UserRound className="size-3.5" aria-hidden="true" />
           Personal value
         </span>
-        {set ? (
-          <span className="min-w-0 truncate text-muted-foreground" title="For a signed-in user: the first that has a row wins (even if its cell is empty)">
-            Signed-in users: <span className="font-mono">{personalSteps(field).join(' → ')}</span>
-          </span>
-        ) : (
-          <span className="text-muted-foreground">none: everyone gets the product value</span>
-        )}
+        {!open && !stacked && summary}
+        {open && !stacked && <span className="text-muted-foreground">for {field_}: what a signed-in shopper gets instead of the product value</span>}
         {!stacked && (
-          <Button type="button" variant="ghost" size="sm" className="ml-auto h-6 px-2 text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Button type="button" variant={open ? 'secondary' : 'ghost'} size="sm" className="ml-auto h-6 px-2 text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? 'Done' : set ? 'Change' : <><Plus className="size-3" />Add</>}
           </Button>
         )}
       </div>
+      {stacked && <div className="mt-1">{summary}</div>}
       {missing.map((m) => (
         <p key={m} className="mt-1 flex items-start gap-1 text-destructive"><XCircle className="mt-px size-3.5 shrink-0" aria-hidden="true" />Personal value: {m}</p>
       ))}
-      {(open || stacked) && <div className="mt-2">{pickers}</div>}
+      {misplaced.map((m) => (
+        <p key={m.kind} className="mt-1 flex items-start gap-1 text-amber-700 dark:text-amber-400">
+          <AlertCircle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+          <span>The {m.kind === 'offers' ? 'offers' : 'profile'} column <code className="font-mono">{m.column}</code> goes into the {field_} field. If it's meant for <code className="font-mono">{m.column}</code>, set it on that row instead.</span>
+        </p>
+      ))}
+      {(open || stacked) && (
+        <div className="mt-2.5 flex flex-col gap-2.5 border-t border-violet-500/15 pt-2.5">
+          <p className="text-muted-foreground">For a signed-in shopper, the first source that has a row for them wins (even if its cell is empty).</p>
+          {source('offers', 1)}
+          {source('profile', 2)}
+          <div className="flex min-w-0 items-start gap-2">
+            <Num n={3} />
+            <div className="min-w-0">
+              <p className="font-medium text-foreground">No row for them, or not signed in</p>
+              <p className="text-muted-foreground">They get {fallback}.</p>
+              <label className={cn('mt-1.5 flex items-center gap-2', !set && 'opacity-50')}>
+                <input type="checkbox" className="size-3.5 accent-primary" disabled={!set} checked={membersOnly} onChange={(e) => onUpdate({ sourceColumn: e.target.checked ? null : '' })} />
+                Members only: don't send the product value to anyone
+              </label>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
+}
+function Num({ n }: { n: number }) {
+  return <span className="mt-px flex size-4 shrink-0 items-center justify-center rounded-full bg-violet-500/15 text-[10px] font-semibold text-violet-700 dark:text-violet-300">{n}</span>
+}
+function Step({ k, v }: { k: string; v: string }) {
+  return <span className="rounded bg-violet-500/10 px-1.5 py-px"><span className="text-violet-700 dark:text-violet-300">their {k}</span> <code className="font-mono text-foreground">{v}</code></span>
 }
