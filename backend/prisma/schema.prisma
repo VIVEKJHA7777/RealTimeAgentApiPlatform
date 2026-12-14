@@ -460,6 +460,15 @@ enum UserClaim {
   @@map("user_claim")
 }
 
+// Which tokens /v1 needs when user login is ON (2026-12-14): either one (as before) · both together · only a person's
+enum TokenMode {
+  either
+  both
+  user_only
+
+  @@map("token_mode")
+}
+
 // An API's user-login settings (Phase 9). No row, or enabled = false: /v1 works exactly as before.
 // The issuer / jwks_url come from the identity provider's discovery document (Test connection, 9.2b).
 model ApiUserLogin {
@@ -473,6 +482,7 @@ model ApiUserLogin {
   requiredScope         String?   @map("required_scope") // e.g. loyalty.read; missing → 403
   allowedClients        String[]  @default([]) @map("allowed_clients") // the token's azp must be one (empty = any)
   userClaim             UserClaim @default(email) @map("user_claim")
+  tokenMode             TokenMode @default(either) @map("token_mode") // login ON: either / both / only a person's token
   memberProfileSourceId String?   @map("member_profile_source_id")
   memberOffersSourceId  String?   @map("member_offers_source_id")
   // +1 on every save; a save must send the version it loaded (409 like the Design tab)

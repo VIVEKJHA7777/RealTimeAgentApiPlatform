@@ -19,10 +19,11 @@ import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { agentsApi, ApiError, userLoginApi } from '@/lib/api'
+import { agentsApi, ApiError, tokensApi, userLoginApi } from '@/lib/api'
 import type { ErrorDetail, MemberSource, TestConnectionResult, TryTokenResult, UserLoginState } from '@/lib/api-types'
 import { formatRelativeTime } from '@/lib/format'
 import { useRequest } from '@/lib/use-request'
+import { useTokens } from '@/lib/use-tokens'
 import {
   applyTest,
   clientIdProblem,
@@ -39,6 +40,11 @@ import { cn } from '@/lib/utils'
 import { TestSignIn } from './TestSignIn'
 
 const NONE = '__none__'
+const MODES = [
+  { value: 'either', label: "A person's token OR a service token", hint: 'Either one works (as before). A person gets their own values; a service token gets the public ones.' },
+  { value: 'both', label: "A person's token AND the service token", hint: 'Every call must carry both: X-Api-Key with this API\'s token, and Authorization: Bearer with the person\'s. Both are checked.' },
+  { value: 'user_only', label: "Only a person's token", hint: 'Service tokens are refused: only signed-in people get answers.' },
+] as const
 const CLAIMS = [
   { value: 'email', label: 'email', hint: 'readable in member files (recommended)' },
   { value: 'sub', label: 'sub', hint: "the provider's user id" },
@@ -49,11 +55,27 @@ const CLAIMS = [
 // accepts, and who the person is) + the member files that personalize answers. Replaces the command
 // docs/tools/set-user-login.mjs (D9-14). Saving switches the Jivox contracts' credential (9.6).
 export function LoginTab() {
-  const { organization, api } = useApiPage()
+  const { organization, api, refresh } = useApiPage()
   const brandSlug = organization.slug
   const navigate = useNavigate()
   const loaded = useRequest(`user-login:${brandSlug}/${api.slug}`, () => userLoginApi.get(brandSlug, api.slug))
   const agents = useRequest(`agents:${brandSlug}/${api.slug}`, () => agentsApi.list(brandSlug, api.slug))
+  const tokens = useTokens(brandSlug, api.slug)
+  const serviceStyle = tokens.data?.authHeader ?? api.authHeader
+  const [switchingStyle, setSwitchingStyle] = useState(false)
+  async function switchToApiKey() {
+    setSwitchingStyle(true)
+    try {
+      await tokensApi.setAuthHeader(brandSlug, api.slug, 'x-api-key')
+      await Promise.all([tokens.refresh(), refresh()])
+      toast.success('The service token is now sent as "X-Api-Key: <token>". Update it in Studio if Jivox already uses it.')
+    } catch (err) {
+      if (!(err instanceof ApiError)) throw err
+      toast.error(err.message)
+    } finally {
+      setSwitchingStyle(false)
+    }
+  }
   const [base, setBase] = useState<UserLoginState | null>(null)
   const [draft, setDraft] = useState<LoginDraft | null>(null)
   const [test, setTest] = useState<{ url: string; result: TestConnectionResult } | null>(null)
@@ -126,7 +148,8 @@ export function LoginTab() {
     setProblems([])
   }
   const agentCount = agents.data?.agents.length ?? 0
-  const switching = draft.enabled !== saved.enabled
+  // the contract changes when login switches, or when "both" (one more header) comes or goes
+  const switching = draft.enabled !== saved.enabled || (draft.enabled && (draft.tokenMode === 'both') !== (saved.tokenMode === 'both'))
   const fieldProblem = (field: string) => problems.filter((p) => p.field === field).map((p) => p.message)
   const otherProblems = problems.filter((p) => !['discoveryUrl', 'issuer', 'jwksUrl', 'audience', 'requiredScope', 'allowedClients', 'memberProfileSourceId', 'memberOffersSourceId'].includes(p.field ?? ''))
 
@@ -184,7 +207,7 @@ export function LoginTab() {
             <h2 id="login-heading" className="font-semibold">User login</h2>
             <p className="mt-0.5 text-sm text-muted-foreground">
               {draft.enabled
-                ? "ON: /v1 also accepts a signed-in person's token and answers with their own values. Service tokens keep working."
+                ? `ON: /v1 accepts a signed-in person's token and answers with their own values. ${draft.tokenMode === 'either' ? 'Service tokens keep working.' : draft.tokenMode === 'both' ? 'Every call also needs the service token.' : 'Service tokens are refused.'}`
                 : 'OFF: /v1 accepts only service tokens and answers everyone the same.'}
             </p>
           </div>
@@ -203,10 +226,33 @@ export function LoginTab() {
           </button>
           <span aria-hidden="true" className={cn('w-7 pt-0.5 text-sm font-medium', draft.enabled ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground')}>{draft.enabled ? 'On' : 'Off'}</span>
         </div>
+        {draft.enabled && (
+          <div className="mt-4 border-t pt-3">
+            <p id="login-mode" className="text-sm font-medium">Which tokens /v1 needs</p>
+            <RadioGroup aria-labelledby="login-mode" value={draft.tokenMode} onValueChange={(v) => set({ tokenMode: v as LoginDraft['tokenMode'] })} className="mt-2 gap-2">
+              {MODES.map((m) => (
+                <label key={m.value} className="flex cursor-pointer items-start gap-2 text-sm">
+                  <RadioGroupItem value={m.value} className="mt-0.5" />
+                  <span><span className="font-medium">{m.label}</span><span className="block text-xs text-muted-foreground">{m.hint}</span></span>
+                </label>
+              ))}
+            </RadioGroup>
+            {draft.tokenMode === 'both' && serviceStyle === 'bearer' && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-amber-700 dark:text-amber-400">
+                <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1">This API sends its service token as "Authorization: Bearer", the same header as the person's token. "Both" needs the service token in X-Api-Key.</span>
+                <Button size="sm" variant="outline" onClick={switchToApiKey} disabled={switchingStyle}>
+                  {switchingStyle && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+                  Switch to X-Api-Key
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
         {switching && agentCount > 0 && (
           <p className="mt-3 flex gap-2 text-sm text-amber-700 dark:text-amber-400">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            Saving changes the contract of {agentCount === 1 ? '1 Jivox agent' : `${agentCount} Jivox agents`} (credential {saved.enabled ? 'user → service' : 'service → user'}). Copy it again from the Jivox tab.
+            Saving changes the contract of {agentCount === 1 ? '1 Jivox agent' : `${agentCount} Jivox agents`} ({draft.enabled !== saved.enabled ? `credential ${saved.enabled ? 'user → service' : 'service → user'}` : draft.tokenMode === 'both' ? 'the service header is added' : 'the service header is removed'}). Copy it again from the Jivox tab.
           </p>
         )}
         {base.userLogin.updatedAt && (
@@ -302,6 +348,8 @@ export function LoginTab() {
         test={test && test.result.ok && test.url === (base.userLogin.discoveryUrl ?? '').trim() ? test.result : null}
         draftHasTester={draft.allowedClients.includes(TESTER_CLIENT)}
         onAllowTester={() => set({ allowedClients: [...draft.allowedClients, TESTER_CLIENT] })}
+        tokens={tokens.data?.tokens ?? []}
+        serviceStyle={serviceStyle}
       />
 
       {/* ── Try a token (9.7b) ── */}

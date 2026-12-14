@@ -206,9 +206,9 @@ export async function saveDesign(api: Api, brandSlug: string, input: SaveDesignI
       select: { designVersion: true },
     });
     // login ON/OFF can't change meanwhile: its save locks this API row first (9.2b)
-    const loginOn = (await tx.apiUserLogin.findUnique({ where: { apiId: api.id }, select: { enabled: true } }))?.enabled ?? false;
+    const login = await tx.apiUserLogin.findUnique({ where: { apiId: api.id }, select: { enabled: true, tokenMode: true } });
     const shape = (d: StoredDesign | null, version: number) =>
-      shapeContextOf({ slug: locked.slug, feedType: locked.feed_type, authHeader: locked.auth_header, design: d, designVersion: version, loginOn }, brandSlug);
+      shapeContextOf({ slug: locked.slug, feedType: locked.feed_type, authHeader: locked.auth_header, design: d, designVersion: version, loginOn: login?.enabled ?? false, tokenMode: login?.tokenMode }, brandSlug);
     return {
       agents,
       dropped,

@@ -2,9 +2,9 @@ import { AlertTriangle, CircleCheck, CircleX, Loader2, LogIn, Play, UserCheck } 
 import { useEffect, useRef, useState } from 'react'
 import { CopyButton } from '@/components/CopyButton'
 import { Button } from '@/components/ui/button'
-import { testingApi } from '@/lib/api'
-import type { TestConnectionResult, TryResult, UserLoginSettings } from '@/lib/api-types'
-import { authorizeUrl, compareAnswers, curlFor, type Diff, exchangeCode, pkcePair, readToken, savePending, scopesFor, SIGNIN_MESSAGE, SIGNIN_PATH, takeHandedToken, takePending, TESTER_CLIENT } from '@/lib/test-signin'
+import { testingApi, tokensApi } from '@/lib/api'
+import type { TestConnectionResult, TokenInfo, TryResult, UserLoginSettings } from '@/lib/api-types'
+import { authorizeUrl, bothImpossible, compareAnswers, curlFor, defaultChoice, type Diff, exchangeCode, headersFor, type SendChoice, pkcePair, readToken, savePending, scopesFor, SIGNIN_MESSAGE, SIGNIN_PATH, takeHandedToken, takePending, TESTER_CLIENT } from '@/lib/test-signin'
 import { cn } from '@/lib/utils'
 
 type Call = { status: number; ok: boolean; message: string | null; diffs: Diff[] }
@@ -18,6 +18,8 @@ export function TestSignIn(props: {
   test: TestConnectionResult | null // the last successful test of the SAVED discovery address
   draftHasTester: boolean
   onAllowTester: () => void
+  tokens: TokenInfo[] // this API's service tokens (to send one too)
+  serviceStyle: 'x-api-key' | 'bearer'
 }) {
   const { brandSlug, apiSlug, saved, test } = props
   const [token, setToken] = useState<string | null>(null)
@@ -28,6 +30,20 @@ export function TestSignIn(props: {
   const [calling, setCalling] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const pending = useRef<{ verifier: string; state: string; redirectUri: string } | null>(null)
+  // what "Call /v1 now" and the curl send (2026-12-14): the person's token, the service token, or both
+  const [choice, setChoice] = useState<SendChoice>(() => defaultChoice(saved.tokenMode))
+  const usable = props.tokens.filter((t) => t.state === 'active' && t.canShow)
+  const [serviceId, setServiceId] = useState<string | null>(null)
+  const [serviceValue, setServiceValue] = useState<{ id: string; token: string } | null>(null)
+  const chosenService = usable.find((t) => t.id === serviceId) ?? usable[0] ?? null
+  useEffect(() => { setChoice(defaultChoice(saved.tokenMode)) }, [saved.tokenMode])
+  // the service token's value is fetched only when it's sent (owner-only endpoint, like the Test tab)
+  useEffect(() => {
+    if (choice === 'person' || !chosenService || serviceValue?.id === chosenService.id) return
+    tokensApi.reveal(brandSlug, apiSlug, chosenService.id).then((r) => setServiceValue({ id: chosenService.id, token: r.token }), () => setServiceValue(null))
+  }, [choice, chosenService, serviceValue, brandSlug, apiSlug])
+  const service = serviceValue && chosenService && serviceValue.id === chosenService.id ? serviceValue.token : null
+  const headers = headersFor(choice, token, service, props.serviceStyle)
   const endpoints = test?.ok && test.found?.authorizationEndpoint && test.found.tokenEndpoint ? { auth: test.found.authorizationEndpoint, token: test.found.tokenEndpoint } : null
   const testerAllowed = saved.allowedClients.length === 0 || saved.allowedClients.includes(TESTER_CLIENT)
 
@@ -104,7 +120,7 @@ export function TestSignIn(props: {
       const u = new URL(tried.request.url)
       const res = await fetch(u.pathname + u.search, {
         method: tried.request.method,
-        headers: { Authorization: `Bearer ${token}`, ...(tried.request.method === 'POST' && { 'Content-Type': 'application/json' }) },
+        headers: { ...headers, ...(tried.request.method === 'POST' && { 'Content-Type': 'application/json' }) },
         body: tried.request.method === 'POST' ? JSON.stringify(tried.request.body ?? {}) : undefined,
       })
       const body = (await res.json().catch(() => null)) as { data?: Record<string, unknown>[]; errors?: { error_code?: string; error_message?: string }[] } | null
@@ -126,7 +142,8 @@ export function TestSignIn(props: {
 
   const info = token ? readToken(token) : null
   const left = info?.exp ? Math.floor(info.exp - now / 1000) : null
-  const curl = token && tried ? curlFor(tried.request, token) : null
+  const curl = token && tried ? curlFor(tried.request, headers) : null
+  const modeText = { either: "a person's token OR a service token", both: "a person's token AND the service token", user_only: "only a person's token" }[saved.tokenMode]
   const changed = call?.diffs.filter((d) => d.changed) ?? []
 
   return (
@@ -180,6 +197,35 @@ export function TestSignIn(props: {
               </div>
 
               {tried?.status === 'draft' && <Note>This API is a draft: /v1 answers 404 until you publish it.</Note>}
+              <div className="flex flex-col gap-1.5">
+                <p className="text-sm font-medium">Send</p>
+                <div role="radiogroup" aria-label="What to send" className="flex flex-wrap gap-1.5">
+                  {(['person', 'service', 'both'] as const).map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      role="radio"
+                      aria-checked={choice === c}
+                      disabled={c === 'both' && bothImpossible(props.serviceStyle)}
+                      onClick={() => { setChoice(c); setCall(null) }}
+                      className={cn('rounded-md border px-2.5 py-1 text-xs font-medium disabled:opacity-40', choice === c ? 'border-primary bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted')}
+                    >
+                      {c === 'person' ? "The person's token" : c === 'service' ? 'The service token' : 'Both'}
+                    </button>
+                  ))}
+                  {choice !== 'person' && usable.length > 1 && (
+                    <select aria-label="Which service token" value={chosenService?.id ?? ''} onChange={(e) => { setServiceId(e.target.value); setCall(null) }} className="rounded-md border bg-background px-2 py-1 text-xs">
+                      {usable.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.hint}…)</option>)}
+                    </select>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  This API needs {saved.enabled ? modeText : 'a service token (login is OFF)'}.
+                  {choice !== 'person' && !usable.length && ' No usable service token: make one on the Test tab.'}
+                  {choice !== 'person' && usable.length > 0 && chosenService && ` Service token: "${chosenService.name}" (${chosenService.hint}…) in ${props.serviceStyle === 'x-api-key' ? 'X-Api-Key' : 'Authorization: Bearer'}.`}
+                  {bothImpossible(props.serviceStyle) && ' "Both" needs the X-Api-Key header style.'}
+                </p>
+              </div>
               {curl && (
                 <div>
                   <div className="flex items-center justify-between">

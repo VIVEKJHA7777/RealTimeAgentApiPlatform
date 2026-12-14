@@ -562,6 +562,8 @@ export type MemberSource = {
   rowCount: number
   hasData: boolean
 }
+// either = a person's token OR a service token (as before) · both = both in the same call · user_only = only a person's
+export type TokenMode = 'either' | 'both' | 'user_only'
 export type UserLoginSettings = {
   enabled: boolean
   discoveryUrl: string | null
@@ -571,6 +573,7 @@ export type UserLoginSettings = {
   requiredScope: string | null
   allowedClients: string[]
   userClaim: 'email' | 'sub' | 'preferred_username'
+  tokenMode: TokenMode // login ON: which tokens /v1 needs (2026-12-14)
   memberProfileSourceId: string | null
   memberOffersSourceId: string | null
   version: number

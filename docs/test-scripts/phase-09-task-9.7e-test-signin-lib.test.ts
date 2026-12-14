@@ -2,7 +2,7 @@
 // the scopes, reading the token for the screen, the ready curl, and not-signed-in vs signed-in per value.
 //   cd frontend && npx tsx ../docs/test-scripts/phase-09-task-9.7e-test-signin-lib.test.ts
 import { createHash } from 'node:crypto'
-import { authorizeUrl, compareAnswers, curlFor, pkcePair, readToken, scopesFor, TESTER_CLIENT } from '../../frontend/src/lib/test-signin.ts'
+import { authorizeUrl, bothImpossible, compareAnswers, curlFor, defaultChoice, headersFor, pkcePair, readToken, scopesFor, TESTER_CLIENT } from '../../frontend/src/lib/test-signin.ts'
 let pass = 0, fail = 0
 const eq = (name: string, a: unknown, b: unknown) => { const ok = JSON.stringify(a) === JSON.stringify(b); ok ? pass++ : fail++; console.log(`${ok ? '✔' : '✘'} ${name}${ok ? '' : `\n   got ${JSON.stringify(a)}\n   exp ${JSON.stringify(b)}`}`) }
 
@@ -20,8 +20,15 @@ const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
 eq('email, exp, azp, scope; garbage → nulls', [readToken(`h.${b64({ email: 'a@b.c', exp: 9, azp: 'x', scope: 's' })}.sig`), readToken('nope')], [{ email: 'a@b.c', exp: 9, azp: 'x', scope: 's' }, { email: null, exp: null, azp: null, scope: null }])
 
 console.log('— the ready curl')
-eq('GET: the bearer header + the URL, single-quoted', curlFor({ method: 'GET', url: 'https://x/v1/b/a?ids=1,2' }, 'eyJ.t.s'), `curl -s -X GET -H 'Authorization: Bearer eyJ.t.s' 'https://x/v1/b/a?ids=1,2'`)
-eq('POST: JSON body; a quote in it is escaped for the shell', curlFor({ method: 'POST', url: 'https://x/v1', body: { q: "it's" } }, 't'), `curl -s -X POST -H 'Authorization: Bearer t' -H 'Content-Type: application/json' -d '{"q":"it'\\''s"}' 'https://x/v1'`)
+eq('GET: the bearer header + the URL, single-quoted', curlFor({ method: 'GET', url: 'https://x/v1/b/a?ids=1,2' }, { Authorization: 'Bearer eyJ.t.s' }), `curl -s -X GET -H 'Authorization: Bearer eyJ.t.s' 'https://x/v1/b/a?ids=1,2'`)
+eq('POST: JSON body; a quote in it is escaped for the shell', curlFor({ method: 'POST', url: 'https://x/v1', body: { q: "it's" } }, { Authorization: 'Bearer t' }), `curl -s -X POST -H 'Authorization: Bearer t' -H 'Content-Type: application/json' -d '{"q":"it'\\''s"}' 'https://x/v1'`)
+
+console.log('— what to send (2026-12-14)')
+eq('person / service (X-Api-Key style) / both', [headersFor('person', 'P', 'S', 'x-api-key'), headersFor('service', 'P', 'S', 'x-api-key'), headersFor('both', 'P', 'S', 'x-api-key')],
+  [{ Authorization: 'Bearer P' }, { 'X-Api-Key': 'S' }, { 'X-Api-Key': 'S', Authorization: 'Bearer P' }])
+eq('service in the Bearer style → Authorization: Bearer S; "both" impossible there', [headersFor('service', 'P', 'S', 'bearer'), bothImpossible('bearer'), bothImpossible('x-api-key')], [{ Authorization: 'Bearer S' }, true, false])
+eq('the default choice follows the mode', [defaultChoice('either'), defaultChoice('both'), defaultChoice('user_only')], ['person', 'both', 'person'])
+eq('curl with both headers', curlFor({ method: 'GET', url: 'https://x/v1' }, { 'X-Api-Key': 'rtk_1', Authorization: 'Bearer eyJ' }), `curl -s -X GET -H 'X-Api-Key: rtk_1' -H 'Authorization: Bearer eyJ' 'https://x/v1'`)
 
 console.log('— not signed in vs signed in')
 const diffs = compareAnswers('id', [{ id: 'A', price: 79.99, name: 'Red' }, { id: 'B', price: 129 }], [{ id: 'A', price: 70, name: 'Red', tier: 'Platinum' }, { id: 'B', price: 129 }])

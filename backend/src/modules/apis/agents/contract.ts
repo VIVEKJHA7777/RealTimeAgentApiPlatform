@@ -45,6 +45,7 @@ export type ContractInput = {
   publicBaseUrl: string;
   authHeader: 'x_api_key' | 'bearer';
   credential?: 'service' | 'user'; // 9.6: user = login ON for this API (left out = service, as before)
+  alsoService?: boolean; // 2026-12-14: login "both" mode → the service header too (Jivox sends both tokens)
   design: StoredDesign;
   request: RequestTemplate; // the design's request (or the default one)
   agent: { fields: string[]; info: JivoxAgentInfo | null };
@@ -129,7 +130,7 @@ export function buildContract(input: ContractInput) {
     feed_type: input.feedType,
     base_url: `${input.publicBaseUrl}/v1/${input.brandSlug}`,
     credential: input.credential ?? 'service',
-    ...(input.credential === 'user' ? USER_HEADER : HEADERS[input.authHeader]),
+    ...(input.credential === 'user' ? { ...(input.alsoService && HEADERS[input.authHeader]), ...USER_HEADER } : HEADERS[input.authHeader]),
     request: {
       method: input.request.method,
       path: `/${input.apiSlug}`,
@@ -184,6 +185,7 @@ export async function prepareAgentContract(api: Api, brandSlug: string, agentId:
     publicBaseUrl: env.PUBLIC_BASE_URL,
     authHeader: ctx.authHeader,
     credential: credentialOf(ctx.userLogin),
+    alsoService: alsoServiceOf(ctx.userLogin),
     design: ctx.runtime.design,
     request: ctx.request,
     agent: { fields: agent.fields, info },
@@ -208,6 +210,8 @@ export async function generateAgentContract(api: Api, brandSlug: string, agentId
 }
 
 export const credentialOf = (login: { enabled: boolean } | null | undefined) => (login?.enabled ? 'user' as const : 'service' as const);
+// login ON in "both" mode: Jivox must send this API's service token too
+export const alsoServiceOf = (login: { enabled: boolean; tokenMode?: string } | null | undefined) => !!login?.enabled && login.tokenMode === 'both';
 
 // ── Out of date (task 5.6) ──
 // Today's SHAPE of an agent's contract needs no data at all (only the API, its design and the
@@ -215,7 +219,7 @@ export const credentialOf = (login: { enabled: boolean } | null | undefined) => 
 export type ShapeContext = Omit<ContractInput, 'agent' | 'sample' | 'answer' | 'sampleIds'>;
 
 export function shapeContextOf(
-  api: { slug: string; feedType: string; authHeader: 'x_api_key' | 'bearer'; design: StoredDesign | null; designVersion: number; loginOn?: boolean },
+  api: { slug: string; feedType: string; authHeader: 'x_api_key' | 'bearer'; design: StoredDesign | null; designVersion: number; loginOn?: boolean; tokenMode?: string },
   brandSlug: string,
 ): ShapeContext | null {
   if (!api.design || api.designVersion === 0) return null; // no contract can be made yet
@@ -226,6 +230,7 @@ export function shapeContextOf(
     publicBaseUrl: env.PUBLIC_BASE_URL,
     authHeader: api.authHeader,
     credential: api.loginOn ? 'user' : 'service',
+    alsoService: alsoServiceOf({ enabled: !!api.loginOn, tokenMode: api.tokenMode }),
     design: api.design,
     request: api.design.request ?? defaultRequest(getFeedSchema(api.feedType as never)),
   };
@@ -234,9 +239,9 @@ export function shapeContextOf(
 export async function loadShapeContext(api: Api, brandSlug: string) {
   const fresh = await prisma.api.findUnique({
     where: { id: api.id },
-    select: { slug: true, feedType: true, authHeader: true, design: true, designVersion: true, userLogin: { select: { enabled: true } } },
+    select: { slug: true, feedType: true, authHeader: true, design: true, designVersion: true, userLogin: { select: { enabled: true, tokenMode: true } } },
   });
-  return fresh ? shapeContextOf({ ...fresh, design: fresh.design as StoredDesign | null, loginOn: credentialOf(fresh.userLogin) === 'user' }, brandSlug) : null;
+  return fresh ? shapeContextOf({ ...fresh, design: fresh.design as StoredDesign | null, loginOn: credentialOf(fresh.userLogin) === 'user', tokenMode: fresh.userLogin?.tokenMode }, brandSlug) : null;
 }
 
 export function shapeFor(ctx: ShapeContext, agent: { fields: string[]; agentInfo: unknown }): ContractShape {

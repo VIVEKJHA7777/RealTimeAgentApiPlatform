@@ -39,8 +39,12 @@ const keyOf = (at: unknown) => (typeof at === 'string' ? at.replace(/^\$\.data\[
 const fieldsOf = (shape: ContractShape) => (Array.isArray(shape.fields) ? (shape.fields as ShapeField[]) : []);
 const requestOf = (shape: ContractShape) => (shape.request ?? {}) as ShapeRequest;
 // The header carrying the token: the service one, or (9.6, credential "user") the signed-in person's
-const header = (shape: ContractShape) =>
-  shape.credential === 'user' ? `${show(shape.user_header)}: ${show(shape.user_value_format)}` : `${show(shape.service_header)}: ${show(shape.service_value_format)}`;
+const header = (shape: ContractShape) => {
+  const service = `${show(shape.service_header)}: ${show(shape.service_value_format)}`;
+  if (shape.credential !== 'user') return service;
+  const user = `${show(shape.user_header)}: ${show(shape.user_value_format)}`;
+  return shape.service_header === undefined ? user : `${service} + ${user}`; // "both" mode: two headers
+};
 
 // What changed from `before` (the contract the user took) to `after` (today's), in plain words.
 // Empty = the same contract. At most MAX_CHANGES lines (+ "and N more").

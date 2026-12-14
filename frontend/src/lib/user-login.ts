@@ -28,6 +28,7 @@ export function toLoginInput(d: LoginDraft, version: number): SaveLoginInput {
     requiredScope: text(d.requiredScope),
     allowedClients: [...new Set(d.allowedClients.map((c) => c.trim()).filter(Boolean))],
     userClaim: d.userClaim,
+    tokenMode: d.tokenMode,
     memberProfileSourceId: d.memberProfileSourceId,
     memberOffersSourceId: d.memberOffersSourceId,
   }

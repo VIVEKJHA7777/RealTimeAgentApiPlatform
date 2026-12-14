@@ -104,13 +104,21 @@ export async function checkAgentContract(api: Api, brandSlug: string, agentId: s
   // Jivox's own rule for `at` (its BAD_DOCUMENT on qa3): $.data[*].<letters, numbers, _>.
   const badKeys = fields.filter((f) => !/^\$\.data\[\*\]\.[A-Za-z0-9_]+$/.test(f.at)).map((f) => `${f.column_name} → "${f.at.replace('$.data[*].', '')}"`);
   if (badKeys.length > 0) shape.push(`Jivox reads a key only with letters, numbers and _: rename ${badKeys.join(', ')} on the Design tab`);
-  const [tokenHeader, tokenFormat] = 'user_header' in document ? [document.user_header, document.user_value_format] : [document.service_header, document.service_value_format];
-  if ((String(tokenFormat).match(/\{token\}/g) ?? []).length !== 1) shape.push('{token} must appear exactly once');
+  const doc = document as Record<string, unknown>;
+  const headers = [
+    ...(doc.service_header !== undefined ? [[doc.service_header, doc.service_value_format]] : []),
+    ...(doc.user_header !== undefined ? [[doc.user_header, doc.user_value_format]] : []),
+  ] as [string, string][];
+  if (headers.some(([, f]) => (String(f).match(/\{token\}/g) ?? []).length !== 1)) shape.push('{token} must appear exactly once');
+  // "both" mode: the service token and the person's token can't travel in the same header
+  if (headers.length === 2 && String(headers[0][0]).toLowerCase() === String(headers[1][0]).toLowerCase()) {
+    shape.push("the service token and the person's token can't share the Authorization header: switch the API's token header to X-Api-Key (Test tab)");
+  }
   const max = document.call_rules.max_ids_per_call;
   if (!(Number.isInteger(max) && max >= 1 && max <= 100)) shape.push('max_ids_per_call must be 1–100');
   if (/[{}]/.test(document.base_url + document.request.path)) shape.push('no placeholders in base_url or path');
   add(shape.length === 0
-    ? { id: 'format', group: 'contract', label: 'Follows contract/1', status: 'pass', detail: `${fields.length} fields, max ${max} ids per call, credential ${credential}, ${tokenHeader}: ${tokenFormat}` }
+    ? { id: 'format', group: 'contract', label: 'Follows contract/1', status: 'pass', detail: `${fields.length} fields, max ${max} ids per call, credential ${credential}, ${headers.map(([h, f]) => `${h}: ${f}`).join(' + ')}` }
     : { id: 'format', group: 'contract', label: 'Follows contract/1', status: 'fail', detail: shape.join('; '), fix: { place: 'design', text: 'Fix the design' } });
 
   add(baseUrlCheck(document.base_url));
@@ -122,12 +130,14 @@ export async function checkAgentContract(api: Api, brandSlug: string, agentId: s
 
   // ── Token ──
   const user = credential === 'user';
+  const mode = user ? (ctx.userLogin?.tokenMode ?? 'either') : 'either';
+  const serviceToo = user && mode === 'both'; // Jivox sends the service token as well: it must work and be in Studio
   if (user) await addUserLoginChecks(ctx.userLogin, add);
   const t = agent.token;
   const tokenValue = t?.tokenEncrypted ? decryptToken(t.tokenEncrypted, t.tokenHash) : null;
   const state = t ? tokenState(t) : null;
   // credential "user": Jivox never sends the service token, so a missing / unusable one only stops our live call
-  if (user && (!t || state !== 'active' || !tokenValue)) {
+  if (user && !serviceToo && (!t || state !== 'active' || !tokenValue)) {
     add({ id: 'token', group: 'token', label: 'A service token for the live call below', status: 'skip', detail: `Jivox doesn't need it (it sends the signed-in person's token). ${!t ? 'Link one' : `"${t.name}" is ${state === 'active' ? 'unreadable here' : state}: renew it`} if you want this checklist to call /v1 the way Jivox does.` });
   } else add(!t
     ? { id: 'token', group: 'token', label: "The agent's token works", status: 'fail', detail: 'No token linked. Link the token you pasted in Studio ("Agent access token") for this agent.', fix: { place: 'agent', text: 'Link a token' } }
@@ -135,10 +145,10 @@ export async function checkAgentContract(api: Api, brandSlug: string, agentId: s
       ? { id: 'token', group: 'token', label: "The agent's token works", status: 'fail', detail: `"${t.name}" is ${state}. ${state === 'expired' ? 'Extend it, or renew it and paste the new one in Studio.' : 'Make a new token, paste it in Studio and link it here.'}`, fix: { place: 'tokens', text: state === 'expired' ? 'Extend or renew the token' : 'Make a new token' } }
       : !tokenValue
         ? { id: 'token', group: 'token', label: "The agent's token works", status: 'warn', detail: `"${t.name}" works but can't be read here (saved with another encryption key), so the live call below can't run. Renew it and paste the new one in Studio.`, fix: { place: 'tokens', text: 'Renew the token' } }
-        : user
+        : user && !serviceToo
           ? { id: 'token', group: 'token', label: 'A service token for the live call below', status: 'pass', detail: `"${t.name}" (${t.hint}…): used only by this checklist. Jivox sends the signed-in person's token.` }
           : { id: 'token', group: 'token', label: "The agent's token works", status: 'pass', detail: `"${t.name}" (${t.hint}…). It must be the token pasted in Studio for this agent.` });
-  if (user) add({ id: 'token_in_studio', group: 'token', label: 'A token is registered in Studio', status: 'skip', detail: 'Not used with credential "user": Jivox sends the signed-in person\'s token.' });
+  if (user && !serviceToo) add({ id: 'token_in_studio', group: 'token', label: 'A token is registered in Studio', status: 'skip', detail: 'Not used with credential "user": Jivox sends the signed-in person\'s token.' });
   else add(!info || info.serviceTokenRegistered === null
     ? { id: 'token_in_studio', group: 'token', label: 'A token is registered in Studio', status: 'skip', detail: 'Known once the agent is read from Jivox' }
     : info.serviceTokenRegistered
@@ -151,8 +161,11 @@ export async function checkAgentContract(api: Api, brandSlug: string, agentId: s
     ? { id: 'published', group: 'live', label: 'The API is published', status: 'pass', detail: 'Answers on /v1' }
     : { id: 'published', group: 'live', label: 'The API is published', status: 'fail', detail: 'Publish it: until then /v1 answers 404 and Jivox can\'t verify.', fix: { place: 'publish', text: 'Publish' } });
   let response: Awaited<ReturnType<typeof callLive>> | null = null;
-  if (!published || !tokenValue || state !== 'active') {
-    add({ id: 'live', group: 'live', label: "Jivox's verification call", status: 'skip', detail: `Not run: ${!published ? 'the API is a draft' : user ? 'no usable service token to call with (Jivox will use its Test login token)' : 'no usable token for this agent'}.` });
+  if (!published || !tokenValue || state !== 'active' || mode !== 'either') {
+    const why = !published ? 'the API is a draft'
+      : mode !== 'either' ? `this API needs a person's token on every call (${mode === 'both' ? 'together with the service token' : 'person only'}), and this checklist can't sign in as Studio's Test login. Try it on the Login tab: "Test as a signed-in person"`
+      : user ? 'no usable service token to call with (Jivox will use its Test login token)' : 'no usable token for this agent';
+    add({ id: 'live', group: 'live', label: "Jivox's verification call", status: 'skip', detail: `Not run: ${why}.` });
   } else {
     try {
       response = await callLive(p.sample, ctx.authHeader, tokenValue);

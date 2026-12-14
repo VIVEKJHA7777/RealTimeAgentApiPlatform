@@ -25,7 +25,8 @@ export function JsonBlock({ value, label, className }: { value: unknown; label: 
       aria-label={label}
       tabIndex={0}
       className={cn(
-        'max-h-96 overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-relaxed outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+        // long lines wrap inside the box (indentation kept): a wide JSON line must never stretch the page (2026-12-14)
+        'max-h-96 w-full min-w-0 max-w-full overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
         className,
       )}
     >

@@ -29,6 +29,8 @@ export const saveUserLoginSchema = z.object({
   allowedClients: z.array(token('Client id'), 'allowedClients must be a list').max(20, 'At most 20 client ids').default([])
     .transform((list) => [...new Set(list)]),
   userClaim: z.enum(['email', 'sub', 'preferred_username'], 'userClaim must be email, sub or preferred_username').default('email'),
+  // login ON: which tokens /v1 needs (either one · both together · only a person's); "either" = as before
+  tokenMode: z.enum(['either', 'both', 'user_only'], 'tokenMode must be either, both or user_only').default('either'),
   memberProfileSourceId: z.string().trim().min(1).max(64).nullish().transform((v) => v ?? null),
   memberOffersSourceId: z.string().trim().min(1).max(64).nullish().transform((v) => v ?? null),
 }).strict().superRefine((v, ctx) => {

@@ -26,6 +26,7 @@ export function toPublicUserLogin(row: ApiUserLogin | null) {
     requiredScope: row?.requiredScope ?? null,
     allowedClients: row?.allowedClients ?? [],
     userClaim: row?.userClaim ?? 'email',
+    tokenMode: row?.tokenMode ?? 'either',
     memberProfileSourceId: row?.memberProfileSourceId ?? null,
     memberOffersSourceId: row?.memberOffersSourceId ?? null,
     version: row?.version ?? 0, // send this back when saving
@@ -68,7 +69,7 @@ export async function saveUserLogin(api: Api, input: SaveUserLoginInput, by: str
   }
   const data = {
     enabled: input.enabled, discoveryUrl: input.discoveryUrl, issuer: input.issuer, jwksUrl: input.jwksUrl, audience: input.audience,
-    requiredScope: input.requiredScope, allowedClients: input.allowedClients, userClaim: input.userClaim,
+    requiredScope: input.requiredScope, allowedClients: input.allowedClients, userClaim: input.userClaim, tokenMode: input.tokenMode,
     memberProfileSourceId: input.memberProfileSourceId, memberOffersSourceId: input.memberOffersSourceId,
   };
   const changed = () => new AppError(409, 'USER_LOGIN_CHANGED', 'Someone saved these login settings after you opened them. Reload to see the latest.');

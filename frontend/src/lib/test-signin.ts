@@ -49,14 +49,30 @@ export function readToken(token: string): { email: string | null; exp: number | 
   }
 }
 
-// The call Jivox would make, with the person's token (the request from the Test tab's "Try it")
-export function curlFor(req: { method: 'GET' | 'POST'; url: string; body?: unknown }, token: string) {
+// The call Jivox would make, with the chosen headers (a person's token, the service token, or both)
+export function curlFor(req: { method: 'GET' | 'POST'; url: string; body?: unknown }, headers: Record<string, string>) {
   const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
-  const parts = [`curl -s -X ${req.method}`, `-H ${q(`Authorization: Bearer ${token}`)}`]
+  const parts = [`curl -s -X ${req.method}`, ...Object.entries(headers).map(([k, v]) => `-H ${q(`${k}: ${v}`)}`)]
   if (req.method === 'POST') parts.push(`-H 'Content-Type: application/json'`, `-d ${q(JSON.stringify(req.body ?? {}))}`)
   parts.push(q(req.url))
   return parts.join(' ')
 }
+
+// What to send: a person's token, the service token, or both. The service token goes in the API's header style;
+// both in "Authorization" can't work (one header), so "both" needs the X-Api-Key style.
+export type SendChoice = 'person' | 'service' | 'both'
+export function headersFor(choice: SendChoice, person: string | null, service: string | null, serviceStyle: 'x-api-key' | 'bearer') {
+  const h: Record<string, string> = {}
+  if ((choice === 'service' || choice === 'both') && service) {
+    if (serviceStyle === 'x-api-key') h['X-Api-Key'] = service
+    else if (choice === 'service') h.Authorization = `Bearer ${service}`
+  }
+  if ((choice === 'person' || choice === 'both') && person) h.Authorization = `Bearer ${person}`
+  return h
+}
+export const bothImpossible = (serviceStyle: 'x-api-key' | 'bearer') => serviceStyle === 'bearer'
+// the send choice that fits the API's mode (either: the person's token, as Jivox would send)
+export const defaultChoice = (mode: 'either' | 'both' | 'user_only'): SendChoice => (mode === 'both' ? 'both' : 'person')
 
 // Not signed in vs signed in, per item and key: which values the person's token changed
 export type Diff = { id: string; key: string; public: unknown; personal: unknown; changed: boolean }

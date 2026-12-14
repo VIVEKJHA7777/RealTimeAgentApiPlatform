@@ -389,14 +389,14 @@ function ActionCard({
         </ul>
       )}
       {action.evidence != null && (
-        <details className="text-foreground">
+        <details className="min-w-0 text-foreground">
           <summary className="cursor-pointer text-xs font-medium text-muted-foreground">Jivox's evidence (the call it made, our answer)</summary>
           <JsonBlock value={action.evidence} label="Jivox's evidence" className="mt-2 max-h-72 bg-background" />
         </details>
       )}
       {action.answer !== undefined && action.answer !== null && (
         // Jivox's answer exactly as it came (secrets removed): open when we couldn't read it.
-        <details open={action.outcome === 'unknown'} className="text-foreground">
+        <details open={action.outcome === 'unknown'} className="min-w-0 text-foreground">
           <summary className="cursor-pointer text-xs font-medium text-muted-foreground">Jivox's answer (raw)</summary>
           <JsonBlock value={action.answer} label="Jivox's answer" className="mt-2 max-h-72 bg-background" />
         </details>
@@ -510,7 +510,7 @@ function History({
                     <>
                       <ActionCard action={d} base={base} onEdit={onEdit} activeVersion={null} />
                       {d.document != null && (
-                        <details>
+                        <details className="min-w-0">
                           <summary className="cursor-pointer text-xs font-medium text-muted-foreground">The contract that was sent</summary>
                           <JsonBlock value={d.document} label="Contract sent" className="mt-2 max-h-72" />
                         </details>

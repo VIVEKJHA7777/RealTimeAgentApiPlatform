@@ -1,7 +1,9 @@
 # HANDOFF: read this first in a new session
 
 > Single file that tells a new session (or a new person) everything needed to continue.
-> **Latest (2026-12-12): 9.7e ✅ Sign in as a test user** (Login tab: Keycloak login pop-up with the public client `api-platform-tester` → copy token, ready curl, Call /v1 now = not signed in vs the person). Render: `RENDER=1 bash keycloak/tester-client.sh setup https://api-platform-phnn.onrender.com http://localhost:5173`. 9.8 waits for Jivox's build.
+> **Latest (2026-12-14): 9.7f ✅ which tokens /v1 needs** (Login tab: either / both / only a person's; migration `20261214100000_user_login_token_mode`; /v1 checks both headers; the test card's Send choice).
+>
+> **9.7e ✅ Sign in as a test user** (Login tab: Keycloak login pop-up with the public client `api-platform-tester` → copy token, ready curl, Call /v1 now = not signed in vs the person). Render: `RENDER=1 bash keycloak/tester-client.sh setup https://api-platform-phnn.onrender.com http://localhost:5173`. 9.8 waits for Jivox's build.
 >
 > **9.7 ✅ the Login tab** (before Jivox: switch, Test connection + "Use the BrandStore Keycloak", token rules, member files, values to paste into Jivox Studio, **Try a token** = `POST …/user-login/try-token`). The command `set-user-login.mjs` is now a backup. Next: **9.8** end to end on qa-auto5.
 >
@@ -198,6 +200,7 @@ Lint rule: component files export only components (helpers live in `lib/`).
 | `phase-09-task-9.7-try-token.test.mts` | 20: Try a token == /v1's check, never logged (`cd backend && npx tsx …`) |
 | `phase-09-task-9.7e-test-signin.sh` | 16: test sign-in with the public client on the Mac's Keycloak → /v1 personal values (passwords from keycloak/.env.local, never printed) |
 | `phase-09-task-9.7e-test-signin-lib.test.ts` | 9: PKCE, curl, compare (`cd frontend && npx tsx …`) |
+| `phase-09-task-9.7f-token-mode.test.mts` | 17: token mode × headers on /v1, the contract and the checklist (`cd backend && npx tsx …`) |
 | `field-types-array-date.test.ts` | 81 (`cd backend`; array + date types, JS vs SQL agree) |
 | `phase-07-task-7.1-db.test.mts` | 26 (`cd backend && npx tsx …`; rules rolled back, trimming rows deleted) |
 | `phase-07-task-7.2-call-log.sh` | 36 (every /v1 call in the log; secrets; sizes; no ETag/304; 200 parallel; newest 500; deleted API; starts ITS OWN backend on `SHUT_PORT` 4101 for the shutdown check) |

@@ -46,7 +46,7 @@ export async function loadContext(api: Api, brandSlug: string) {
       design: true,
       designVersion: true,
       dataSource: { select: { id: true, idColumn: true, activeGeneration: true } },
-      userLogin: { select: { enabled: true, discoveryUrl: true, jwksUrl: true, issuer: true } }, // 9.6: the contract's credential
+      userLogin: { select: { enabled: true, discoveryUrl: true, jwksUrl: true, issuer: true, tokenMode: true } }, // 9.6: the contract's credential
     },
   });
   if (!fresh) throw new AppError(404, 'API_NOT_FOUND', 'API not found');
