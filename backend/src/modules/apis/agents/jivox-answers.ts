@@ -95,6 +95,8 @@ function verificationProblems(value: unknown): JivoxProblem[] {
 
 // OUR link for problems we recognise (by code first, then by words). Each place at most once.
 const BY_CODE: Record<string, Hint> = {
+  // qa-auto5, 2026-12-14: with credential "user", Submit must carry a dummy test token (test_user_token)
+  TEST_TOKEN_REQUIRED: { text: 'With login ON (credential "user"), Jivox wants a test token in Submit for its one verification call. This app doesn\'t send one yet: that\'s the next change to make.', place: 'agent' },
   NOT_BOUND: { text: 'A field isn\'t bound to this agent: "Read from Jivox" again, or bind it in Studio.', place: 'agent' },
   NO_FIELDS: { text: 'The contract has no field bound to this agent: "Read from Jivox", then check the Design tab serves them.', place: 'agent' },
   MANDATORY_FIELD: { text: 'A mandatory field is in the contract: mandatory fields come from the feed, never from a Real Time Agent.', place: 'agent' },
